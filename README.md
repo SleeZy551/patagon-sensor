@@ -72,7 +72,7 @@ npm run web              # copia public/ a www/ (PS_SERVER_URL=https://... para 
 npx cap add android
 npm run prepare-android  # íconos, permisos, versión
 npx cap sync android
-npx cap open android     # o: cd android && ./gradlew assembleDebug
+npx cap open android     # o: cd android && ./gradlew :app:assembleDebug
 ```
 
 ## Notificaciones
