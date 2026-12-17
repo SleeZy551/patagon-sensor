@@ -270,6 +270,7 @@ function go(v) {
   b.classList.add('on'); $('v-' + v).classList.add('on'); $('ttl').textContent = b.dataset.t; window.scrollTo(0, 0);
   $('morebtn').classList.toggle('on', MORE.indexOf(v) >= 0);
   if (v === 'historial') loadHist();
+  if (v === 'mapa' && window.drawMap) drawMap();
   if (v === 'pronostico' && (!FCD || Date.now() - FCD.got > 15 * 6e4)) loadForecast();
   if (v === 'ajustes') loadAdmin();
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
