@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
 </head>
 <body>
 <aside>
@@ -32,10 +33,12 @@
     <h1 id="ttl">Resumen</h1>
     <div class="live" id="live">EN VIVO</div>
     <div class="tools">
-      <button class="btn dng" id="frost">Simular helada</button>
+      <button class="btn dng w-admin" id="frost" hidden>Simular helada</button>
+      <button class="btn who" id="who" title="Mi cuenta"></button>
       <button class="btn" id="theme" aria-label="Cambiar tema">Tema</button>
     </div>
   </div>
+  <div class="offline" id="off" hidden>Sin conexión con el servidor. Reintentando…</div>
   <div class="content">
     <section class="view on" id="v-resumen">
       <h2 class="t">Panel en tiempo real</h2><div class="rule"></div>
@@ -49,7 +52,7 @@
     <section class="view" id="v-sensores">
       <h2 class="t">Sensores instalados</h2><div class="rule"></div>
       <div class="ts"><table><thead><tr><th>Sensor</th><th>Mide</th><th>Ubicación</th><th>Última lectura</th><th>Estado</th></tr></thead><tbody id="tb"></tbody></table></div>
-      <div class="panel" style="margin-top:16px"><h3>Ingreso manual (para quien no tiene sensor)</h3>
+      <div class="panel w-op" style="margin-top:16px"><h3>Ingreso manual (para quien no tiene sensor)</h3>
         <div class="form">
           <label>Variable<select id="msel"></select></label>
           <label>Valor<input id="mval" type="number" step="0.1" inputmode="decimal"></label>
@@ -73,23 +76,25 @@
     </section>
     <section class="view" id="v-alertas">
       <h2 class="t">Historial de alertas</h2><div class="rule"></div>
-      <div class="chips"><button class="btn on" data-f="all">Todas</button><button class="btn" data-f="pend">Pendientes</button></div>
+      <div class="chips"><button class="btn on" data-f="all">Todas</button><button class="btn" data-f="pend">Pendientes</button><button class="btn w-op" id="aall" style="margin-left:auto">Confirmar todas</button></div>
       <div class="panel" id="la"></div>
     </section>
     <section class="view" id="v-pronostico">
       <h2 class="t">Pronóstico y recomendaciones</h2><div class="rule"></div>
-      <p style="color:var(--muted);margin-top:0">Consejos preventivos según el tiempo de los próximos días.</p>
+      <div class="fchead"><p class="hint" id="fcinfo">Cargando pronóstico…</p><button class="btn" id="fcr">Actualizar</button></div>
+      <div class="panel now" id="fcnow" hidden></div>
       <div class="fc" id="fc"></div>
+      <p class="hint" style="margin-top:12px">Datos del tiempo: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Las recomendaciones son reglas simples; revisa siempre tus sensores.</p>
     </section>
     <section class="view" id="v-cultivo">
       <h2 class="t">Cultivos</h2><div class="rule"></div>
       <div class="row">
         <div class="panel"><h3>Ficha de planta</h3><div class="form"><label>Cultivo<select id="cs"></select></label></div><div id="ficha" style="margin-top:10px"></div>
-          <div class="form" style="margin-top:12px"><label>Altura (cm)<input id="hh" type="number" step="0.1" inputmode="decimal"></label><label>Ancho (cm)<input id="hw" type="number" step="0.1" inputmode="decimal"></label><button class="btn pri" id="hadd">Registrar medida</button><button class="btn" id="carc">Archivar</button></div></div>
+          <div class="form w-op" style="margin-top:12px"><label>Altura (cm)<input id="hh" type="number" step="0.1" inputmode="decimal"></label><label>Ancho (cm)<input id="hw" type="number" step="0.1" inputmode="decimal"></label><button class="btn pri" id="hadd">Registrar medida</button><button class="btn" id="carc">Archivar</button></div></div>
         <div class="panel"><h3>Rendimiento por temporada (kg/m²)</h3><svg id="bars" class="ch gr" viewBox="0 0 300 160" preserveAspectRatio="xMidYMid meet"></svg>
-          <div class="form"><label>Temporada<input id="ys" placeholder="2026-27" size="8"></label><label>kg/m²<input id="yk" type="number" step="0.1"></label><button class="btn" id="yadd">Guardar</button></div></div>
+          <div class="form w-op"><label>Temporada<input id="ys" placeholder="2026-27" size="8"></label><label>kg/m²<input id="yk" type="number" step="0.1"></label><button class="btn" id="yadd">Guardar</button></div></div>
       </div>
-      <div class="panel"><h3>Nuevo cultivo</h3><div class="form">
+      <div class="panel w-op"><h3>Nuevo cultivo</h3><div class="form">
         <label>Nombre<input id="nn" placeholder="Lechuga bandeja 2"></label>
         <label>Tipo<select id="ntp"><option value="frutilla">Frutilla</option><option value="lechuga">Lechuga</option><option value="albahaca">Albahaca</option><option value="tomate">Tomate</option><option value="espinaca">Espinaca</option><option value="otro">Otro</option></select></label>
         <label>Sistema<select id="nsy"><option>NFT</option><option>DWC</option><option>Sustrato</option><option>Suelo</option></select></label>
@@ -98,14 +103,30 @@
     </section>
     <section class="view" id="v-ajustes">
       <h2 class="t">Ajustes</h2><div class="rule"></div>
-      <div class="panel"><h3>Umbrales de alerta</h3><div class="form">
+      <div class="panel"><h3>Mi cuenta</h3>
+        <p class="acct" id="acct"></p>
+        <div class="form"><label>Contraseña actual<input id="pw0" type="password" autocomplete="current-password"></label><label>Nueva contraseña<input id="pw1" type="password" autocomplete="new-password" minlength="6"></label><button class="btn" id="pwsave">Cambiar contraseña</button><button class="btn dng" id="logout">Cerrar sesión</button></div>
+        <p class="hint" style="margin:10px 0 0" id="srvinfo"></p></div>
+      <div class="panel"><h3>Notificaciones</h3>
+        <p class="hint" id="ntxt">Recibe un aviso en este dispositivo cuando haya una alerta roja o se pronostique una helada.</p>
+        <div class="form"><button class="btn pri" id="non">Activar notificaciones</button><button class="btn" id="noff" hidden>Desactivar</button><button class="btn" id="ntest" hidden>Enviar prueba</button></div></div>
+      <div class="panel w-admin"><h3>Umbrales de alerta</h3><div class="form">
         <label>Helada: temp. de suelo bajo (°C)<input id="t-temp" type="number" step="0.5"></label>
         <label>Riego: humedad de suelo bajo (%)<input id="t-hum" type="number"></label>
         <label>Viento sobre (km/h)<input id="t-vie" type="number"></label>
         <label>Nivel de agua bajo (%)<input id="t-niv" type="number"></label>
         <button class="btn pri" id="tsave">Guardar</button><button class="btn" id="treset">Restaurar</button></div></div>
+      <div class="panel w-admin"><h3>Conectar sensores reales</h3>
+        <p class="hint">Tus sensores (ESP32, Arduino, etc.) envían lecturas con esta clave. Guárdala como una contraseña.</p>
+        <div class="keyrow"><code id="skey">••••••••</code><button class="btn" id="kshow">Mostrar</button><button class="btn" id="kcopy">Copiar</button><button class="btn" id="knew">Generar otra</button></div>
+        <details class="ex"><summary>Ejemplo de envío</summary><pre id="kex"></pre></details>
+        <label class="chk" style="margin-top:10px"><input type="checkbox" id="simon"> Datos de demostración (simulador). Apágalo cuando conectes sensores reales.</label></div>
+      <div class="panel w-admin"><h3>Usuarios</h3>
+        <p class="hint"><b>Lector</b>: solo mira. <b>Operador</b>: registra datos, medidas y confirma alertas. <b>Administrador</b>: además cambia ajustes y usuarios.</p>
+        <div id="ulist"></div>
+        <div class="form" style="margin-top:12px"><label>Usuario<input id="nu" autocomplete="off" placeholder="pedro" autocapitalize="none"></label><label>Nombre<input id="nun" placeholder="Pedro Soto"></label><label>Rol<select id="nur"><option value="operador">Operador</option><option value="lector">Lector</option><option value="admin">Administrador</option></select></label><label>Contraseña inicial<input id="nup" type="text" autocomplete="off" minlength="6"></label><button class="btn pri" id="nuadd">Crear usuario</button></div></div>
       <div class="panel"><h3>Datos</h3><div class="form"><label>Exportar últimos<select id="xd"><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label><button class="btn" id="csv">Exportar lecturas (CSV)</button></div>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:0">Todo se guarda en la base de datos del servidor. El CSV sirve de respaldo para postular a fondos.</p></div>
+        <p class="hint" style="margin:10px 0 0">Todo se guarda en la base de datos del servidor. El CSV sirve de respaldo para postular a fondos.</p></div>
     </section>
     <section class="view" id="v-personalizar">
       <h2 class="t">Personalizar</h2><div class="rule"></div>
@@ -131,6 +152,19 @@
   </div>
   <div class="foot2"><i></i><i></i></div>
 </main>
+<div id="lg" hidden>
+  <form class="lgbox" id="lgf" autocomplete="on">
+    <div class="brand big"><img src="icon.svg" alt="" width="44" height="44">Patagón Sensor</div>
+    <p class="hint" id="lgmsg">Inicia sesión para ver tu invernadero.</p>
+    <label class="srv" id="lgsrvw">Dirección del servidor<input id="lgsrv" type="url" inputmode="url" placeholder="https://patagon-sensor.onrender.com" autocapitalize="none" autocomplete="url"></label>
+    <label id="lgnamew" hidden>Tu nombre<input id="lgname" autocomplete="name" maxlength="60"></label>
+    <label>Usuario<input id="lguser" autocomplete="username" autocapitalize="none" required maxlength="32"></label>
+    <label>Contraseña<input id="lgpass" type="password" autocomplete="current-password" required minlength="6"></label>
+    <div class="err" id="lgerr" role="alert"></div>
+    <button class="btn pri" id="lgbtn" type="submit">Entrar</button>
+    <button class="lnk" type="button" id="lgchg">Cambiar servidor</button>
+  </form>
+</div>
 <div id="toast" role="status"></div>
 <noscript>Esta aplicación necesita JavaScript.</noscript>
 <script src="app.js" defer></script>

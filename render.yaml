@@ -1,15 +1,27 @@
-# La base de datos ya existe en Render: copia su "Internal Database URL" en DATABASE_URL.
+# Despliegue en Render (New + → Blueprint → elige este repositorio).
+# Sin DATABASE_URL usa SQLite: funciona, pero en el plan gratis de Render los datos se borran cada vez que
+# el servicio se duerme o se vuelve a desplegar. Para guardar datos de verdad, pega en DATABASE_URL
+# la cadena de conexión de una base PostgreSQL gratuita (por ejemplo Neon).
 services:
   - type: web
     name: patagon-sensor
     runtime: node
-    buildCommand: npm install
+    plan: free
+    buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
-        value: "20"
+        value: "22"
       - key: DATABASE_URL
         sync: false
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SENSOR_KEY
+        generateValue: true
       - key: SIMULATE
         value: "true"
+      - key: SIM_EVERY
+        value: "300"

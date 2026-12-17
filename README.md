@@ -1,37 +1,125 @@
 # Patagón Sensor
 
-Panel de monitoreo para cultivos hidropónicos (INDAP Magallanes) con servidor Node.js + PostgreSQL.
+Monitoreo de cultivos hidropónicos (INDAP Magallanes): **app Android**, panel web y servidor con API.
 
-## Qué guarda en la base de datos
-- **Lecturas** de cada sensor (humedad, temperatura, viento, luz, CO₂, humedad foliar, **nivel de agua**) y su **promedio/mín/máx por día**.
-- **Alertas** (con fecha, nivel y confirmación) y su **conteo por día**.
-- **Cultivos** (tipo, sistema, zona, fecha de siembra), sus **medidas** y el **rendimiento por temporada**.
-- **Umbrales** de alerta configurables.
-Las tablas se crean solas al iniciar.
+- Lecturas en vivo de 7 sensores (temperatura y humedad de suelo, viento, luz PAR, CO₂, humedad foliar, nivel de agua), semáforo del cultivo, mapa del invernadero e historial por día.
+- **Alertas automáticas** por umbral y **notificaciones** en el celular, incluso con la app cerrada.
+- **Pronóstico real** de Punta Arenas (Open-Meteo) con recomendaciones: helada, viento, nieve y lluvia. Si viene una helada para hoy o mañana, se crea un aviso.
+- **Usuarios con roles**: lector (solo mira), operador (registra datos y confirma alertas) y administrador (ajustes y usuarios).
+- Cultivos, medidas de plantas, rendimiento por temporada y exportación a CSV.
+- Base de datos **SQLite sin configurar nada**, o PostgreSQL si defines `DATABASE_URL`.
 
 ## Estructura
-- `server.js` API + reglas de alerta + simulador · `db.js` conexión y tablas
-- `public/` panel web (resumen, sensores, mapa, historial, alertas, pronóstico, cultivos, ajustes)
-- `render.yaml` configuración del servicio en Render
 
-## Variables de entorno
-| Variable | Para qué |
+| Carpeta / archivo | Qué es |
 |---|---|
-| `DATABASE_URL` | Internal Database URL de tu PostgreSQL en Render |
-| `SIMULATE` | `true` = datos de demostración; `false` = solo datos reales |
-| `SIM_EVERY` / `RETAIN_DAYS` | Segundos entre lecturas simuladas (60) / días que se conservan las lecturas (60) |
+| `server.js` | API, login, alertas, push, simulador |
+| `db.js` | SQLite o PostgreSQL (mismas consultas) |
+| `forecast.js` | Pronóstico Open-Meteo y recomendaciones |
+| `public/` | Panel web (el mismo código que usa la app) |
+| `public/runners/alertas.js` | Revisión de alertas en segundo plano en Android |
+| `mobile/` | Proyecto de la app Android (Capacitor) |
+| `.github/workflows/android.yml` | Compila el APK en GitHub automáticamente |
+| `test/` | Pruebas de la API (`npm test`) |
+
+## 1. Correr el servidor en tu PC
+
+Necesitas Node.js 22.13 o más nuevo.
+
+```bash
+npm install
+npm start
+```
+
+Abre http://localhost:3000. La primera vez te pide **crear la cuenta de administrador**.
+Los datos quedan en `data/patagon.db`. Para probar la app desde el celular en la misma red wifi, usa como servidor `http://IP-DE-TU-PC:3000`.
+
+## 2. Publicar el servidor en Render
+
+1. Sube esta carpeta a GitHub.
+2. En Render: **New + → Blueprint** y elige el repositorio (lee `render.yaml`).
+3. Completa las variables:
+   - `ADMIN_USER` y `ADMIN_PASSWORD`: tu cuenta de administrador.
+   - `DATABASE_URL`: **recomendado**. Mira el aviso de abajo.
+
+> **Ojo con el plan gratis de Render.** Sin `DATABASE_URL` el servidor usa SQLite, pero Render borra los archivos cada vez que el servicio se duerme (15 minutos sin visitas) o se vuelve a desplegar. Se pierden lecturas, usuarios y sesiones. `ADMIN_USER`/`ADMIN_PASSWORD` vuelven a crear el administrador, pero el resto se pierde.
+> Para guardar datos de verdad, crea una base PostgreSQL gratis en [Neon](https://neon.com) (no vence) y pega su *connection string* en `DATABASE_URL`. Las tablas se crean solas.
+> La base gratuita de Render vence a los 30 días; por eso se perdió la anterior.
+
+## 3. Obtener el APK (sin Android Studio)
+
+GitHub compila el APK solo:
+
+1. Sube el repositorio a GitHub (rama `main`).
+2. Ve a la pestaña **Actions → APK Android**. Se ejecuta en cada cambio de `public/` o `mobile/`, o a mano con **Run workflow**.
+3. Cuando termine (unos 8 minutos), el APK queda en **Releases**. Desde el celular, descarga:
+   `https://github.com/USUARIO/REPO/releases/latest/download/patagon-sensor.apk`
+4. Ábrelo y permite **Instalar apps desconocidas**.
+
+Al abrir la app por primera vez escribe la dirección del servidor (ej. `https://patagon-sensor.onrender.com`), tu usuario y tu contraseña.
+Para que la dirección venga ya escrita en la app, crea en GitHub la variable `PS_SERVER_URL` (**Settings → Secrets and variables → Actions → Variables**), o escríbela al lanzar **Run workflow**.
+
+El APK se firma siempre con la misma clave (`mobile/keystore/`), así que las versiones nuevas se instalan encima sin desinstalar. Es una clave de desarrollo: sirve para instalar directo, no para subir a Google Play.
+
+### Compilar en tu PC (opcional)
+
+Con Node 24, JDK 21 y Android Studio instalados:
+
+```bash
+cd mobile
+npm install
+npm run web              # copia public/ a www/ (PS_SERVER_URL=https://... para fijar el servidor)
+npx cap add android
+npm run prepare-android  # íconos, permisos, versión
+npx cap sync android
+npx cap open android     # o: cd android && ./gradlew assembleDebug
+```
+
+## Notificaciones
+
+- **App Android:** en *Ajustes → Notificaciones → Activar*. La app revisa el servidor cada ~15 minutos aunque esté cerrada (Android decide el momento exacto; algunos celulares Xiaomi, Huawei o Samsung requieren quitar la optimización de batería para la app). Además programa un recordatorio la tarde anterior a una helada o viento fuerte pronosticado.
+- **Navegador (PC o Android):** notificaciones push reales (Web Push). En iPhone hay que agregar la página a la pantalla de inicio primero.
 
 ## Conectar sensores reales
-Envía lecturas con `POST /api/readings` (acceso abierto, con límite de 60 escrituras por minuto por IP):
-```
-curl -X POST https://TU-APP.onrender.com/api/readings \
+
+En **Ajustes → Conectar sensores reales** (solo administrador) está la clave de sensores. Cada equipo (ESP32, Arduino con wifi, etc.) envía:
+
+```bash
+curl -X POST https://TU-SERVIDOR/api/readings \
   -H "Content-Type: application/json" \
+  -H "X-Api-Key: TU_CLAVE" \
   -d '[{"sensor":"temp","value":3.8},{"sensor":"niv","value":72}]'
 ```
-Sensores válidos: `temp, hum, vie, par, co2, fol, niv`. Cuando envíes datos reales, pon `SIMULATE=false`.
 
-## Correr en tu PC
-1. Instala Node 18+ y ten un PostgreSQL. 2. `npm install` 3. Define las variables de `.env.example` 4. `node server.js` → http://localhost:3000
+Sensores válidos: `temp, hum, vie, par, co2, fol, niv`. Opcional: `"ts":"2026-12-17T10:00:00Z"`. Cuando tengas datos reales, apaga el simulador en Ajustes.
 
-## Acceso
-La página es pública (sin login): quien tenga el enlace o el QR puede ver y registrar datos. Si más adelante quieres restringirla, se puede volver a agregar una clave.
+## Variables de entorno (todas opcionales)
+
+| Variable | Para qué |
+|---|---|
+| `DATABASE_URL` | PostgreSQL. Si falta, se usa SQLite (`DB_PATH`, por defecto `data/patagon.db`) |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Crea el administrador si no hay usuarios |
+| `SENSOR_KEY` | Clave fija para los sensores |
+| `SIMULATE` / `SIM_EVERY` | Simulador (true/false) y segundos entre lecturas simuladas |
+| `RETAIN_DAYS` | Días que se guardan las lecturas (60) |
+| `LAT` / `LON` / `PLACE` | Lugar del pronóstico (Punta Arenas) |
+| `FORECAST_ALERTS` | `false` para no crear avisos por pronóstico |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Claves Web Push fijas (si faltan, se generan y guardan en la base) |
+
+## API (resumen)
+
+Todas las rutas usan `Authorization: Bearer <token>`, salvo el login y el envío de sensores con `X-Api-Key`.
+
+| Método y ruta | Rol |
+|---|---|
+| `POST /api/auth/setup` · `POST /api/auth/login` · `POST /api/auth/logout` | — |
+| `GET /api/state` · `/api/daily` · `/api/alerts/daily` · `/api/forecast` · `/api/crops` · `/api/yields` · `/api/export.csv` | lector |
+| `POST /api/readings` · `PATCH /api/alerts/:id` · `POST /api/crops` · medidas · rendimiento | operador |
+| `PUT /api/settings` · `PUT /api/sim` · `/api/users` · `/api/sensor-key` | admin |
+
+## Pruebas
+
+```bash
+npm test                                  # con SQLite temporal
+DATABASE_URL=postgres://... npm test      # con PostgreSQL
+```

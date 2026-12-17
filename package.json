@@ -1,9 +1,16 @@
 {
   "name": "patagon-sensor",
-  "version": "2.0.0",
-  "description": "Panel de monitoreo de cultivos hidropónicos con API y PostgreSQL (INDAP Magallanes)",
+  "version": "4.0.0",
+  "description": "Monitoreo de cultivos hidropónicos (INDAP Magallanes): API, panel web y app Android",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
-  "dependencies": { "express": "^4.19.2", "pg": "^8.11.5" }
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "engines": { "node": ">=22.13" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "web-push": "^3.6.7"
+  }
 }

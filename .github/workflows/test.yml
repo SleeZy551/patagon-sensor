@@ -1,0 +1,16 @@
+name: Pruebas del servidor
+on:
+  push:
+    paths: ['server.js', 'db.js', 'forecast.js', 'test/**', 'package*.json', '.github/workflows/test.yml']
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test

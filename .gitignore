@@ -1,2 +1,7 @@
 node_modules
 .env
+data/
+mobile/android/
+mobile/www/
+*.db
+*.db-*

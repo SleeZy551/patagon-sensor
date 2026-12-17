@@ -1,0 +1,30 @@
+{
+  "appId": "cl.patagonsensor.app",
+  "appName": "Patagón Sensor",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_notify",
+      "iconColor": "#4C9960"
+    },
+    "BackgroundRunner": {
+      "label": "cl.patagonsensor.alertas",
+      "src": "runners/alertas.js",
+      "event": "checkAlerts",
+      "repeat": true,
+      "interval": 15,
+      "autoStart": true
+    }
+  }
+}

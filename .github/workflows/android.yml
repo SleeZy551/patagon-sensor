@@ -1,0 +1,94 @@
+# Compila el APK de Android en GitHub (no necesitas Android Studio).
+# Se ejecuta en cada push que cambie la app (solo main publica en Releases), o a mano desde la pestaña Actions → "APK Android" → Run workflow.
+# Descarga directa del último APK: https://github.com/<usuario>/<repo>/releases/latest/download/patagon-sensor.apk
+name: APK Android
+
+on:
+  push:
+    paths: ['public/**', 'mobile/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Dirección del servidor que vendrá escrita en la app (opcional, ej. https://patagon-sensor.onrender.com)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Copiar el panel web a la app
+        env:
+          PS_SERVER_URL: ${{ inputs.server_url || vars.PS_SERVER_URL }}
+        run: npm run web
+
+      - name: Crear y preparar el proyecto Android
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+          APP_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          npx cap add android
+          npm run prepare-android
+          npx cap sync android
+
+      - name: Firma fija (para que el APK se pueda actualizar sin desinstalar)
+        run: |
+          mkdir -p ~/.android
+          cp keystore/patagon-debug.keystore ~/.android/debug.keystore
+
+      - name: Compilar APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../../patagon-sensor.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patagon-sensor-apk
+          path: patagon-sensor.apk
+          retention-days: 30
+
+      - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-1.0.${{ github.run_number }}
+          name: Patagón Sensor APK 1.0.${{ github.run_number }}
+          body: |
+            APK de Android para instalar en el celular.
+            1. Descarga `patagon-sensor.apk` desde este celular.
+            2. Ábrelo y permite "Instalar apps desconocidas" si Android lo pide.
+            3. Al abrir la app, escribe la dirección de tu servidor y tu usuario.
+          files: patagon-sensor.apk
+          make_latest: true

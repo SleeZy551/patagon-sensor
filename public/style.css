@@ -1,3 +1,4 @@
+[hidden]{display:none!important}
 
 :root{--green:#4C9960;--gd:#3C7A4E;--sage:#D3E6CD;--ink:#1E2A20;--muted:#5F7262;--line:#DCEAD8;--panel:#fff;--bg:#F1F8EF;--r:#D2553B;--y:#B98A3D;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141C15;--panel:#1D281E;--line:#37473A;--ink:#EEF3EC;--muted:#A9BBAB;--sage:#2C4231;color-scheme:dark}}
@@ -143,3 +144,47 @@ html[data-view="list"] .m .v{grid-column:2;grid-row:1/3;margin:0}
 .hide-sem .sem,.hide-mt #mt,.hide-chart #pchart,.hide-alert #palert{display:none}
 .no-charts #rrow,.hide-chart #rrow,.hide-alert #rrow{grid-template-columns:1fr}
 .no-motion *,.no-motion *::before{animation:none!important;transition:none!important}
+
+/* v4: login, roles, cuenta, pronóstico real */
+html:not([data-role="admin"]) .w-admin{display:none!important}
+html[data-role="lector"] .w-op{display:none!important}
+#lg{overflow:auto;padding:24px 16px}
+.lgbox{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 22px;display:flex;flex-direction:column;gap:12px;margin:auto}
+.lgbox label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.lgbox input{font:inherit;font-size:16px;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:46px}
+.lgbox input:focus,.form input:focus,.form select:focus{outline:2px solid var(--green);outline-offset:1px}
+.lgbox .btn{min-height:48px;font-size:16px}
+.lgbox .hint{margin:0}
+.brand.big{font-size:21px;gap:12px;padding:0;margin-bottom:2px}
+.brand.big img{border-radius:10px}
+.err{color:var(--r);font-size:14px;min-height:0}.err:empty{display:none}
+.lnk{background:none;border:0;color:var(--green);font-weight:600;padding:6px;align-self:center;text-decoration:underline}
+#lg:not(.native):not(.chg) .srv,#lg:not(.native):not(.chg) .lnk{display:none}
+#lg.native.has-srv:not(.chg) .srv{display:none}
+#lg:not(.native.has-srv) .lnk,#lg.chg .lnk{display:none}
+.who{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who:empty{display:none}
+.acct{margin:0 0 10px}
+.role{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:999px;background:var(--sage);color:var(--gd)}
+html[data-theme="dark"] .role{color:var(--ink)}
+.keyrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.keyrow code{flex:1 1 200px;font:13px/1.3 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:11px;word-break:break-all;min-height:40px}
+details.ex{margin-top:10px}details.ex summary{cursor:pointer;color:var(--green);font-weight:600;font-size:14px}
+details.ex pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:12px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+.ul{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ul:last-child{border-bottom:0}.ul .nm{flex:1 1 160px;min-width:0}.ul .nm small{display:block;color:var(--muted)}
+.ul select{font:inherit;padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:38px}
+.ul .btn{padding:6px 10px;min-height:38px}
+.fchead{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}.fchead .hint{margin:0}
+.now{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.now .ic{font-size:40px}.now .tp{font-size:30px;font-weight:700}
+.now .mt{color:var(--muted);font-size:13px}
+.fc .d.y{border-color:var(--y)}
+.fc .d ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--muted)}.fc .d li{margin:3px 0}
+.fc .d .mx{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:4px}
+.fc .d .tg{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;margin-top:6px}
+.fc .d.r .tg{background:var(--r);color:#fff}.fc .d.y .tg{background:var(--y);color:#fff}
+.offline{background:var(--y);color:#fff;text-align:center;font-size:13px;padding:6px 10px;font-weight:600}
+.offline[hidden]{display:none}
+a{color:var(--green)}
+@media(max-width:760px){.who{max-width:140px}}
+#lg .brand{display:flex!important}
