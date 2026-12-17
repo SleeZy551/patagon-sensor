@@ -3,115 +3,183 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Patagón Sensor — Panel</title>
-<meta name="description" content="Monitoreo inteligente de cultivos hidropónicos para INDAP Magallanes: sensores, alertas y mapa del invernadero.">
-<meta name="theme-color" content="#4C9960">
+<title>Patagón Sensor</title>
+<meta name="description" content="Monitoreo de invernaderos y cultivos hidropónicos en Magallanes: sensores, alertas de helada, pronóstico y registro de cultivos.">
+<meta name="theme-color" content="#1E4A3A">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 </head>
 <body>
-<aside>
-  <div class="brand"><span class="sq"></span>Patagón Sensor</div>
-  <nav>
-    <button class="on" data-v="resumen" data-t="Resumen"><span class="ic">🏠</span><span>Resumen</span></button>
-    <button data-v="sensores" data-t="Sensores"><span class="ic">📡</span><span>Sensores</span></button>
-    <button data-v="mapa" data-t="Mapa"><span class="ic">🗺️</span><span>Mapa</span></button>
-    <button data-v="historial" data-t="Historial"><span class="ic">📈</span><span>Historial</span></button>
-    <button data-v="alertas" data-t="Alertas"><span class="ic">🔔</span><span>Alertas</span><span class="badge" id="bd" data-n="0"></span></button>
-    <button data-v="pronostico" data-t="Pronóstico"><span class="ic">⛅</span><span>Pronóstico</span></button>
-    <button data-v="cultivo" data-t="Cultivo"><span class="ic">🌱</span><span>Cultivo</span></button>
-    <button data-v="personalizar" data-t="Personalizar"><span class="ic">🎨</span><span>Personalizar</span></button>
-    <button data-v="ajustes" data-t="Ajustes"><span class="ic">⚙️</span><span>Ajustes</span></button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-sensor" viewBox="0 0 24 24"><path d="M12 13v8M9 21h6"/><circle cx="12" cy="11" r="2"/><path d="M8.5 7.5a5 5 0 0 0 0 7M15.5 7.5a5 5 0 0 1 0 7M5.6 4.6a9 9 0 0 0 0 12.8M18.4 4.6a9 9 0 0 1 0 12.8"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16v-5M12 16V7M17 16v-8"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.5 9.6 4.5 4.5 0 0 0 7 18.5z"/></symbol>
+    <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 21v-9"/><path d="M12 12c0-4.4-3-6.5-7-6.5 0 4 2.6 6.5 7 6.5zM12 10c0-3.8 2.8-5.5 7-5.5 0 3.8-2.8 5.5-7 5.5z"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.7 2.7L16.2 9.5"/></symbol>
+    <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17v.01"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
+    <symbol id="i-off" viewBox="0 0 24 24"><path d="M2.5 8.5a14 14 0 0 1 4-2.6M9.8 4.9A14 14 0 0 1 21.5 8.5M5.5 12a9 9 0 0 1 3.4-2.2M14.5 9.8a9 9 0 0 1 4 2.2M8.8 15.3a4.5 4.5 0 0 1 6.4 0M12 19v.01M3 3l18 18"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M3.8 16.8l16.4-9.6"/><path d="m9.5 4 2.5 2 2.5-2M9.5 20l2.5-2 2.5 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  </defs>
+</svg>
+
+<aside class="side">
+  <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Patagón Sensor</span></div>
+  <nav id="nav" aria-label="Secciones">
+    <button class="on" data-v="resumen" data-t="Inicio"><svg><use href="#i-home"/></svg><span>Inicio</span></button>
+    <button data-v="sensores" data-t="Sensores"><svg><use href="#i-sensor"/></svg><span>Sensores</span></button>
+    <button data-v="alertas" data-t="Alertas"><svg><use href="#i-bell"/></svg><span>Alertas</span><span class="badge" id="bd" data-n="0"></span></button>
+    <button data-v="pronostico" data-t="Clima"><svg><use href="#i-cloud"/></svg><span>Clima</span></button>
+    <button data-v="mapa" data-t="Mapa" class="x"><svg><use href="#i-map"/></svg><span>Mapa</span></button>
+    <button data-v="historial" data-t="Historial" class="x"><svg><use href="#i-chart"/></svg><span>Historial</span></button>
+    <button data-v="cultivo" data-t="Cultivos" class="x"><svg><use href="#i-sprout"/></svg><span>Cultivos</span></button>
+    <button data-v="personalizar" data-t="Personalizar" class="x"><svg><use href="#i-sliders"/></svg><span>Personalizar</span></button>
+    <button data-v="ajustes" data-t="Ajustes" class="x"><svg><use href="#i-gear"/></svg><span>Ajustes</span></button>
+    <button id="morebtn" class="more" aria-haspopup="true" aria-expanded="false"><svg><use href="#i-more"/></svg><span>Más</span></button>
   </nav>
   <div class="foot" id="farmfoot"></div>
 </aside>
-<main>
-  <div class="banner">
-    <small id="farmline">Patagón Sensor</small>
-    <h1 id="ttl">Resumen</h1>
-    <div class="live" id="live">EN VIVO</div>
-    <div class="tools">
-      <button class="btn dng w-admin" id="frost" hidden>Simular helada</button>
-      <button class="btn who" id="who" title="Mi cuenta"></button>
-      <button class="btn" id="theme" aria-label="Cambiar tema">Tema</button>
-    </div>
+
+<div class="sheet" id="more" hidden>
+  <div class="sheetbox" role="menu" aria-label="Más secciones">
+    <button data-go="mapa" role="menuitem"><svg><use href="#i-map"/></svg>Mapa del invernadero</button>
+    <button data-go="historial" role="menuitem"><svg><use href="#i-chart"/></svg>Historial por día</button>
+    <button data-go="cultivo" role="menuitem"><svg><use href="#i-sprout"/></svg>Cultivos y medidas</button>
+    <button data-go="personalizar" role="menuitem"><svg><use href="#i-sliders"/></svg>Personalizar vista</button>
+    <button data-go="ajustes" role="menuitem"><svg><use href="#i-gear"/></svg>Ajustes y cuenta</button>
   </div>
-  <div class="offline" id="off" hidden>Sin conexión con el servidor. Reintentando…</div>
+</div>
+
+<main>
+  <header class="bar">
+    <div class="bartxt">
+      <small id="farmline">Patagón Sensor</small>
+      <h1 id="ttl">Inicio</h1>
+    </div>
+    <div class="tools">
+      <span class="live" id="live">En vivo</span>
+      <button class="ib" id="theme" aria-label="Cambiar tema claro u oscuro" title="Tema"><svg><use href="#i-moon"/></svg></button>
+      <button class="ib who" id="who" aria-label="Mi cuenta" title="Mi cuenta"><svg><use href="#i-user"/></svg><span></span></button>
+    </div>
+  </header>
+  <div class="offline" id="off" hidden><svg><use href="#i-off"/></svg><span id="offtxt">Sin conexión con el servidor. Reintentando…</span></div>
+
   <div class="content">
-    <section class="view on" id="v-resumen">
-      <h2 class="t">Panel en tiempo real</h2><div class="rule"></div>
-      <div class="sem"><div class="dot" id="sd"></div><div><b id="sb"></b><span id="ss"></span></div></div>
-      <div class="metrics" id="mt"></div>
+    <section class="view on" id="v-resumen" aria-labelledby="ttl">
+      <div class="hero g" id="hero">
+        <svg class="hi" id="sd"><use href="#i-ok"/></svg>
+        <div class="ht">
+          <h2 id="sb">Conectando…</h2>
+          <p id="ss"></p>
+          <div class="hm" id="heroMeta"></div>
+        </div>
+      </div>
+
+      <div class="board" id="mt" aria-label="Lecturas actuales"></div>
+
+      <div class="onb" id="onb" hidden>
+        <div class="onbh"><h3>Primeros pasos</h3><span class="prog" id="onbp"></span><button class="ib sm" id="onbx" aria-label="Ocultar primeros pasos"><svg><use href="#i-close"/></svg></button></div>
+        <div class="bar2"><i id="onbbar"></i></div>
+        <div id="onbnext"></div>
+        <details id="onbd"><summary>Ver todos los pasos</summary><ul id="onbl"></ul></details>
+      </div>
       <div class="row" id="rrow">
-        <div class="panel gr" id="pchart"><h3 id="ct"></h3><svg class="ch" id="chart" viewBox="0 0 600 190" preserveAspectRatio="none"></svg><div class="lg"><span>hace 24 lecturas</span><span>ahora</span></div></div>
-        <div class="panel" id="palert"><h3>Alertas pendientes</h3><div id="ra"></div></div>
+        <div class="panel gr" id="pchart">
+          <div class="ph"><h3 id="ct"></h3><span class="tip" id="ctip"></span></div>
+          <div class="chw"><svg class="ch" id="chart" viewBox="0 0 600 190" preserveAspectRatio="none" role="img"></svg><div class="yl" id="cyl"></div></div>
+          <div class="lg"><span id="c0">hace 24 lecturas</span><span>ahora</span></div>
+        </div>
+        <div class="panel" id="palert"><div class="ph"><h3>Alertas pendientes</h3><button class="lnk" data-go="alertas">Ver todas</button></div><div id="ra"></div></div>
       </div>
     </section>
+
     <section class="view" id="v-sensores">
-      <h2 class="t">Sensores instalados</h2><div class="rule"></div>
-      <div class="ts"><table><thead><tr><th>Sensor</th><th>Mide</th><th>Ubicación</th><th>Última lectura</th><th>Estado</th></tr></thead><tbody id="tb"></tbody></table></div>
-      <div class="panel w-op" style="margin-top:16px"><h3>Ingreso manual (para quien no tiene sensor)</h3>
+      <div class="vh"><h2>Sensores instalados</h2><p class="hint">Última lectura de cada sensor. Si un sensor deja de enviar datos por más de 2 horas, aparece como "Sin datos recientes".</p></div>
+      <div class="ts"><table><thead><tr><th>Sensor</th><th>Mide</th><th>Dónde</th><th>Última lectura</th><th>Estado</th></tr></thead><tbody id="tb"></tbody></table></div>
+      <div class="panel w-op"><h3>Registrar una lectura a mano</h3>
+        <p class="hint">Para quien mide con un termómetro o un medidor portátil.</p>
         <div class="form">
           <label>Variable<select id="msel"></select></label>
           <label>Valor<input id="mval" type="number" step="0.1" inputmode="decimal"></label>
           <button class="btn pri" id="madd">Registrar</button>
         </div></div>
     </section>
+
     <section class="view" id="v-mapa">
-      <h2 class="t">Mapa del invernadero</h2><div class="rule"></div>
-      <p style="color:var(--muted);margin-top:0">Plano en vivo: cada punto es un sensor y cambia de color según su estado. Toca uno para ver el detalle.</p>
+      <div class="vh"><h2>Mapa del invernadero</h2><p class="hint">Cada punto es un sensor y cambia de color según su estado. Toca uno para ver el detalle.</p></div>
       <div class="row mp">
-        <div class="panel"><div class="mapw"><svg id="map" viewBox="0 0 640 360" role="img" aria-label="Plano del invernadero con ubicación de sensores"></svg></div>
-          <div class="leg"><span><i class="g"></i>Normal</span><span><i class="y"></i>Aviso</span><span><i class="r"></i>Alerta</span><span><i class="o"></i>Sin señal</span></div></div>
+        <div class="panel"><div class="mapw"><svg id="map" viewBox="0 0 640 380" role="img" aria-label="Plano del invernadero con la ubicación de los sensores"></svg></div>
+          <div class="leg"><span><i class="g"></i>Normal</span><span><i class="y"></i>Aviso</span><span><i class="r"></i>Alerta</span><span><i class="o"></i>Sin datos</span></div></div>
         <div class="panel" id="md"></div>
       </div>
     </section>
+
     <section class="view" id="v-historial">
-      <h2 class="t">Historial por día</h2><div class="rule"></div>
-      <div class="form" style="margin-bottom:12px"><label>Variable<select id="hs"></select></label><label>Período<select id="hd"><option value="7">7 días</option><option value="14" selected>14 días</option><option value="30">30 días</option></select></label></div>
-      <div class="panel gr"><h3 id="ht"></h3><svg class="ch" id="hbars" viewBox="0 0 600 190" preserveAspectRatio="none"></svg><div class="lg"><span id="h0"></span><span id="h1"></span></div></div>
+      <div class="vh"><h2>Historial por día</h2></div>
+      <div class="form" style="margin-bottom:14px"><label>Variable<select id="hs"></select></label><label>Período<select id="hd"><option value="7">7 días</option><option value="14" selected>14 días</option><option value="30">30 días</option></select></label></div>
+      <div class="panel gr"><h3 id="ht"></h3><svg class="ch" id="hbars" viewBox="0 0 600 190" preserveAspectRatio="none" role="img"></svg><div class="lg"><span id="h0"></span><span id="h1"></span></div></div>
       <div class="ts"><table><thead><tr><th>Día</th><th>Promedio</th><th>Mín.</th><th>Máx.</th><th>Lecturas</th><th>Alertas</th></tr></thead><tbody id="htb"></tbody></table></div>
     </section>
+
     <section class="view" id="v-alertas">
-      <h2 class="t">Historial de alertas</h2><div class="rule"></div>
-      <div class="chips"><button class="btn on" data-f="all">Todas</button><button class="btn" data-f="pend">Pendientes</button><button class="btn w-op" id="aall" style="margin-left:auto">Confirmar todas</button></div>
-      <div class="panel" id="la"></div>
+      <div class="vh"><h2>Alertas</h2></div>
+      <div class="chips"><button class="chip on" data-f="all">Todas</button><button class="chip" data-f="pend">Pendientes</button><button class="btn w-op" id="aall">Confirmar todas</button></div>
+      <div id="la"></div>
     </section>
+
     <section class="view" id="v-pronostico">
-      <h2 class="t">Pronóstico y recomendaciones</h2><div class="rule"></div>
-      <div class="fchead"><p class="hint" id="fcinfo">Cargando pronóstico…</p><button class="btn" id="fcr">Actualizar</button></div>
-      <div class="panel now" id="fcnow" hidden></div>
+      <div class="vh"><h2>Clima y recomendaciones</h2></div>
+      <div class="fchead"><p class="hint" id="fcinfo">Cargando pronóstico…</p><button class="btn" id="fcr"><svg><use href="#i-refresh"/></svg>Actualizar</button></div>
+      <div class="now" id="fcnow" hidden></div>
       <div class="fc" id="fc"></div>
-      <p class="hint" style="margin-top:12px">Datos del tiempo: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Las recomendaciones son reglas simples; revisa siempre tus sensores.</p>
+      <p class="hint" style="margin-top:14px">Datos del tiempo: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Las recomendaciones son reglas simples; revisa siempre tus sensores.</p>
     </section>
+
     <section class="view" id="v-cultivo">
-      <h2 class="t">Cultivos</h2><div class="rule"></div>
+      <div class="vh"><h2>Cultivos</h2></div>
       <div class="row">
-        <div class="panel"><h3>Ficha de planta</h3><div class="form"><label>Cultivo<select id="cs"></select></label></div><div id="ficha" style="margin-top:10px"></div>
-          <div class="form w-op" style="margin-top:12px"><label>Altura (cm)<input id="hh" type="number" step="0.1" inputmode="decimal"></label><label>Ancho (cm)<input id="hw" type="number" step="0.1" inputmode="decimal"></label><button class="btn pri" id="hadd">Registrar medida</button><button class="btn" id="carc">Archivar</button></div></div>
-        <div class="panel"><h3>Rendimiento por temporada (kg/m²)</h3><svg id="bars" class="ch gr" viewBox="0 0 300 160" preserveAspectRatio="xMidYMid meet"></svg>
-          <div class="form w-op"><label>Temporada<input id="ys" placeholder="2026-27" size="8"></label><label>kg/m²<input id="yk" type="number" step="0.1"></label><button class="btn" id="yadd">Guardar</button></div></div>
+        <div class="panel"><h3>Ficha de planta</h3><div class="form"><label>Cultivo<select id="cs"></select></label></div><div id="ficha" style="margin-top:12px"></div>
+          <div class="form w-op" style="margin-top:14px"><label>Altura (cm)<input id="hh" type="number" step="0.1" inputmode="decimal"></label><label>Ancho (cm)<input id="hw" type="number" step="0.1" inputmode="decimal"></label><button class="btn pri" id="hadd">Registrar medida</button><button class="btn" id="carc">Archivar cultivo</button></div></div>
+        <div class="panel"><h3>Rendimiento por temporada (kg/m²)</h3><svg id="bars" class="ch gr" viewBox="0 0 300 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Rendimiento por temporada"></svg>
+          <div class="form w-op"><label>Temporada<input id="ys" placeholder="2026-27" size="8"></label><label>kg/m²<input id="yk" type="number" step="0.1" inputmode="decimal"></label><button class="btn" id="yadd">Guardar temporada</button></div></div>
       </div>
       <div class="panel w-op"><h3>Nuevo cultivo</h3><div class="form">
-        <label>Nombre<input id="nn" placeholder="Lechuga bandeja 2"></label>
+        <label>Nombre<input id="nn" placeholder="Lechuga bandeja 2" maxlength="60"></label>
         <label>Tipo<select id="ntp"><option value="frutilla">Frutilla</option><option value="lechuga">Lechuga</option><option value="albahaca">Albahaca</option><option value="tomate">Tomate</option><option value="espinaca">Espinaca</option><option value="otro">Otro</option></select></label>
         <label>Sistema<select id="nsy"><option>NFT</option><option>DWC</option><option>Sustrato</option><option>Suelo</option></select></label>
-        <label>Zona<select id="nzo"><option>Invernadero Norte</option><option>Invernadero Sur</option><option>Campo abierto</option></select></label>
+        <label>Zona<input id="nzo" list="zonas" placeholder="Mesón norte" maxlength="40"><datalist id="zonas"><option>Interior</option><option>Mesón norte</option><option>Mesón sur</option><option>Exterior</option></datalist></label>
         <button class="btn pri" id="nadd">Crear cultivo</button></div></div>
     </section>
+
     <section class="view" id="v-ajustes">
-      <h2 class="t">Ajustes</h2><div class="rule"></div>
+      <div class="vh"><h2>Ajustes</h2></div>
       <div class="panel"><h3>Mi cuenta</h3>
         <p class="acct" id="acct"></p>
         <div class="form"><label>Contraseña actual<input id="pw0" type="password" autocomplete="current-password"></label><label>Nueva contraseña<input id="pw1" type="password" autocomplete="new-password" minlength="6"></label><button class="btn" id="pwsave">Cambiar contraseña</button><button class="btn dng" id="logout">Cerrar sesión</button></div>
-        <p class="hint" style="margin:10px 0 0" id="srvinfo"></p></div>
+        <p class="hint" style="margin:12px 0 0" id="srvinfo"></p></div>
       <div class="panel w-admin"><h3>Mi invernadero</h3>
         <p class="hint">Los datos, sensores, alertas y usuarios de este invernadero son solo de tu equipo. La localidad define el pronóstico.</p>
         <div class="form"><label>Nombre<input id="fname" maxlength="60"></label><label>Localidad<select id="fplace"></select></label>
-          <label class="fll" hidden>Latitud<input id="flat" type="number" step="0.0001" inputmode="decimal"></label><label class="fll" hidden>Longitud<input id="flon" type="number" step="0.0001" inputmode="decimal"></label>
-          <button class="btn pri" id="fsave">Guardar</button></div></div>
+          <label class="fll" hidden>Latitud<input id="flat" type="number" step="0.0001" inputmode="decimal"></label><label class="fll" hidden>Longitud<input id="flon" type="number" step="0.0001" inputmode="decimal"></label></div>
+        <h4>Sensores que tienes</h4>
+        <div class="checks" id="fsens"></div>
+        <button class="btn pri" id="fsave" style="margin-top:12px">Guardar invernadero</button></div>
       <div class="panel"><h3>Notificaciones</h3>
         <p class="hint" id="ntxt">Recibe un aviso en este dispositivo cuando haya una alerta roja o se pronostique una helada.</p>
         <div class="form"><button class="btn pri" id="non">Activar notificaciones</button><button class="btn" id="noff" hidden>Desactivar</button><button class="btn" id="ntest" hidden>Enviar prueba</button></div></div>
@@ -120,46 +188,47 @@
         <label>Riego: humedad de suelo bajo (%)<input id="t-hum" type="number"></label>
         <label>Viento sobre (km/h)<input id="t-vie" type="number"></label>
         <label>Nivel de agua bajo (%)<input id="t-niv" type="number"></label>
-        <button class="btn pri" id="tsave">Guardar</button><button class="btn" id="treset">Restaurar</button></div></div>
-      <div class="panel w-admin"><h3>Conectar sensores reales</h3>
-        <p class="hint">Tus sensores (ESP32, Arduino, etc.) envían lecturas con esta clave. Guárdala como una contraseña.</p>
+        <button class="btn pri" id="tsave">Guardar umbrales</button><button class="btn" id="treset">Restaurar</button></div></div>
+      <div class="panel w-admin" id="psens"><h3>Conectar sensores reales</h3>
+        <p class="hint">Tus sensores (ESP32, Arduino con wifi, etc.) envían lecturas con esta clave. Guárdala como una contraseña.</p>
         <div class="keyrow"><code id="skey">••••••••</code><button class="btn" id="kshow">Mostrar</button><button class="btn" id="kcopy">Copiar</button><button class="btn" id="knew">Generar otra</button></div>
         <details class="ex"><summary>Ejemplo de envío</summary><pre id="kex"></pre></details>
-        <label class="chk" style="margin-top:10px"><input type="checkbox" id="simon"> Datos de demostración (simulador). Apágalo cuando conectes sensores reales.</label></div>
-      <div class="panel w-admin"><h3>Usuarios</h3>
+        <label class="chk" style="margin-top:12px"><input type="checkbox" id="simon"> Datos de demostración (simulador). Apágalo cuando conectes sensores reales.</label>
+        <button class="btn dng" id="frost" hidden>Simular helada</button></div>
+      <div class="panel w-admin"><h3>Usuarios de este invernadero</h3>
         <p class="hint"><b>Lector</b>: solo mira. <b>Operador</b>: registra datos, medidas y confirma alertas. <b>Administrador</b>: además cambia ajustes y usuarios.</p>
         <div id="ulist"></div>
-        <div class="form" style="margin-top:12px"><label>Usuario<input id="nu" autocomplete="off" placeholder="pedro" autocapitalize="none"></label><label>Nombre<input id="nun" placeholder="Pedro Soto"></label><label>Rol<select id="nur"><option value="operador">Operador</option><option value="lector">Lector</option><option value="admin">Administrador</option></select></label><label>Contraseña inicial<input id="nup" type="text" autocomplete="off" minlength="6"></label><button class="btn pri" id="nuadd">Crear usuario</button></div></div>
-      <div class="panel"><h3>Datos</h3><div class="form"><label>Exportar últimos<select id="xd"><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label><button class="btn" id="csv">Exportar lecturas (CSV)</button></div>
-        <p class="hint" style="margin:10px 0 0">Todo se guarda en la base de datos del servidor. El CSV sirve de respaldo para postular a fondos.</p></div>
+        <div class="form" style="margin-top:14px"><label>Usuario<input id="nu" autocomplete="off" placeholder="pedro" autocapitalize="none"></label><label>Nombre<input id="nun" placeholder="Pedro Soto"></label><label>Rol<select id="nur"><option value="operador">Operador</option><option value="lector">Lector</option><option value="admin">Administrador</option></select></label><label>Contraseña inicial<input id="nup" type="text" autocomplete="off" minlength="6"></label><button class="btn pri" id="nuadd">Crear usuario</button></div></div>
+      <div class="panel"><h3>Respaldo de datos</h3><div class="form"><label>Exportar últimos<select id="xd"><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label><button class="btn" id="csv">Exportar lecturas (CSV)</button></div>
+        <p class="hint" style="margin:12px 0 0">El CSV se abre en Excel y sirve de respaldo para postular a fondos.</p></div>
     </section>
+
     <section class="view" id="v-personalizar">
-      <h2 class="t">Personalizar</h2><div class="rule"></div>
-      <p class="hint">Elige cómo quieres ver los datos. Tus cambios se guardan en este dispositivo.</p>
-      <div class="panel"><h3>Vista rápida</h3><div class="form"><button class="btn" data-preset="simple">🌱 Simple (solo lo importante)</button><button class="btn" data-preset="full">📊 Completa</button><button class="btn" data-preset="reset">Restablecer todo</button></div></div>
+      <div class="vh"><h2>Personalizar</h2><p class="hint">Estos cambios se guardan solo en este dispositivo.</p></div>
+      <div class="panel"><h3>Vista rápida</h3><div class="form"><button class="btn" data-preset="simple">Simple: solo lo importante</button><button class="btn" data-preset="full">Completa</button><button class="btn" data-preset="reset">Restablecer todo</button></div></div>
       <div class="panel"><h3>Apariencia</h3><div class="form">
         <label>Tema<select id="p-theme"><option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
         <label>Tamaño del texto<select id="p-size"><option value="n">Normal</option><option value="l">Grande</option><option value="xl">Muy grande</option></select></label>
-        <label>Sensores como<select id="p-view"><option value="cards">Tarjetas</option><option value="list">Lista compacta</option></select></label>
+        <label>Lecturas como<select id="p-view"><option value="cards">Tablero</option><option value="list">Lista</option></select></label>
         <label>Temperatura en<select id="p-unit"><option value="C">°C</option><option value="F">°F</option></select></label></div>
         <label class="chk"><input type="checkbox" id="p-motion"> Animaciones</label></div>
       <div class="panel"><h3>Gráficos</h3>
         <label class="chk"><input type="checkbox" id="p-charts"> Mostrar gráficos (si lo apagas, solo ves números)</label>
         <div class="form"><label>Tipo de gráfico<select id="p-ctype"><option value="line">Línea</option><option value="bars">Barras</option><option value="area">Área</option></select></label></div></div>
-      <div class="panel"><h3>Qué mostrar en el Resumen</h3>
-        <label class="chk"><input type="checkbox" data-sec="sem"> Semáforo del cultivo</label>
-        <label class="chk"><input type="checkbox" data-sec="mt"> Tarjetas de sensores</label>
+      <div class="panel"><h3>Qué mostrar en Inicio</h3>
+        <label class="chk"><input type="checkbox" data-sec="sem"> Estado del cultivo</label>
+        <label class="chk"><input type="checkbox" data-sec="mt"> Lecturas de sensores</label>
         <label class="chk"><input type="checkbox" data-sec="chart"> Gráfico del sensor elegido</label>
         <label class="chk"><input type="checkbox" data-sec="alert"> Alertas pendientes</label></div>
-      <div class="panel"><h3>Sensores visibles en las tarjetas</h3><div id="p-sens"></div>
-        <p class="hint" style="margin-bottom:0">El semáforo y las alertas siempre consideran todos los sensores.</p></div>
+      <div class="panel"><h3>Lecturas visibles en Inicio</h3><div id="p-sens"></div>
+        <p class="hint" style="margin-bottom:0">El estado del cultivo y las alertas siempre consideran todos los sensores.</p></div>
     </section>
   </div>
-  <div class="foot2"><i></i><i></i></div>
 </main>
+
 <div id="lg" hidden>
   <form class="lgbox" id="lgf" autocomplete="on">
-    <div class="brand big"><img src="icon.svg" alt="" width="44" height="44">Patagón Sensor</div>
+    <div class="lgbrand"><img src="icon.svg" alt="" width="52" height="52"><div><b>Patagón Sensor</b><span>Tu invernadero, a la vista</span></div></div>
     <p class="hint" id="lgmsg">Inicia sesión para ver tu invernadero.</p>
     <label class="srv" id="lgsrvw">Dirección del servidor<input id="lgsrv" type="url" inputmode="url" placeholder="https://patagon-sensor.onrender.com" autocapitalize="none" autocomplete="url"></label>
     <div class="lgtabs" id="lgtabs" role="tablist"><button type="button" class="on" data-m="login" role="tab">Entrar</button><button type="button" data-m="register" role="tab">Crear cuenta</button></div>

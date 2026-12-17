@@ -20,9 +20,19 @@ function normSrv(u) {
 var SERVER = NATIVE ? normSrv(LS.get('ps-server') || CFG.server || '') : '';
 var TOKEN = LS.get('ps-token'), ME = null;
 
-var M = [], A = [], TH = {}, SI = { on: false, frost: false }, sel = 'temp', filt = 'all', CR = [], cid = null, lastA = 0, first = true, FCD = null;
+var M = [], A = [], TH = {}, SI = { on: false, frost: false }, sel = 'temp', filt = 'all', CR = [], cid = null, lastA = 0, first = true, FCD = null, LASTOK = 0;
 var DP = { theme: 'auto', size: 'n', view: 'cards', unit: 'C', motion: true, charts: true, ctype: 'line', sec: { sem: 1, mt: 1, chart: 1, alert: 1 }, hide: [] }, P = loadP();
-var SEN = [['Teros 12', 'Humedad + temp. + CE suelo', 'Invernadero Norte', 'temp'], ['Anemómetro', 'Viento', 'Torre exterior', 'vie'], ['Sensor PAR (LI-190R)', 'Radiación fotosintética', 'Invernadero Norte', 'par'], ['CO₂ invernadero', 'Concentración de CO₂', 'Invernadero Norte', 'co2'], ['Ecowitt WN35', 'Humedad foliar', 'Invernadero Sur', 'fol'], ['Sensor NPK (DFRobot)', 'Nitrógeno, fósforo, potasio', 'Campo abierto', null], ['Sensor de nivel', 'Nivel de agua del estanque', 'Invernadero Norte', 'niv']];
+// Equipo de referencia y dónde va cada sensor (el mapa y la tabla usan esto)
+var SM = {
+  temp: { hw: 'Teros 12', mide: 'Temperatura del suelo', donde: 'Interior' },
+  hum: { hw: 'Teros 12 (FDR)', mide: 'Humedad del suelo', donde: 'Interior' },
+  vie: { hw: 'Anemómetro', mide: 'Velocidad del viento', donde: 'Exterior' },
+  par: { hw: 'LI-190R', mide: 'Luz para fotosíntesis (PAR)', donde: 'Interior' },
+  co2: { hw: 'Sensor de CO₂', mide: 'CO₂ del aire', donde: 'Interior' },
+  fol: { hw: 'Ecowitt WN35', mide: 'Humedad sobre la hoja', donde: 'Interior' },
+  niv: { hw: 'Sensor de nivel', mide: 'Agua del estanque', donde: 'Estanque' }
+};
+var SNAME = { temp: 'Temperatura suelo', hum: 'Humedad suelo', vie: 'Viento', par: 'Luz (PAR)', co2: 'CO₂ ambiente', fol: 'Humedad foliar', niv: 'Nivel de agua' };
 var EMO = { frutilla: '🍓', lechuga: '🥬', albahaca: '🌿', tomate: '🍅', espinaca: '🥬', otro: '🌱' };
 var ROLE_TXT = { admin: 'Administrador', operador: 'Operador', lector: 'Lector' };
 
@@ -71,84 +81,205 @@ function uu(m) { return m.id === 'temp' && P.unit === 'F' ? '°F' : m.u; }
 function tC(v) { return P.unit === 'F' ? Math.round(v * 1.8 + 32) + '°F' : Math.round(v) + '°'; }
 function thrTxt(m) { return (Math.round(cv(m.id, m.thr) * 10) / 10) + ' ' + uu(m); }
 function buildSens() { var e = $('p-sens'); if (!e || !M.length) return; e.innerHTML = M.map(function (m) { return '<label class="chk"><input type="checkbox" data-s="' + m.id + '"' + (P.hide.indexOf(m.id) < 0 ? ' checked' : '') + '> ' + esc(m.n) + '</label>'; }).join(''); }
-function f(m, v) { if (v == null) return '—'; v = cv(m.id, v); return (m.id === 'temp' || m.id === 'hum' || m.id === 'niv' ? v.toFixed(1) : Math.round(v)) + (m.u === '%' ? '%' : ' ' + uu(m)); }
+function f(m, v) { if (v == null) return '—'; v = cv(m.id, v); return String(m.id === 'temp' || m.id === 'hum' || m.id === 'niv' ? v.toFixed(1) : Math.round(v)).replace('.', ',') + (m.u === '%' ? '%' : ' ' + uu(m)); }
 
 // ---------- Panel ----------
+function ago(ts) {
+  if (!ts) return 'sin lecturas';
+  var m = Math.round((Date.now() - ts) / 6e4);
+  if (m < 1) return 'recién'; if (m < 60) return 'hace ' + m + ' min';
+  var h = Math.round(m / 60); if (h < 24) return 'hace ' + h + ' h';
+  return 'hace ' + Math.round(h / 24) + ' d';
+}
+var STXT = { g: 'Normal', y: 'Aviso', r: 'Alerta', o: 'Sin datos' };
 function pend() { return A.filter(function (a) { return !a.confirmed_at; }); }
 function alertHTML(a, btn) {
   var d = !!a.confirmed_at;
   return '<div class="al ' + esc(a.level) + (d ? ' done' : '') + '"><div class="mk"></div><div class="x">' + esc(a.message) + '<div class="tm">' + fdt(a.created_at) + (d ? ' · confirmada' + (a.confirmed_by ? ' por ' + esc(a.confirmed_by) : '') : '') + '</div></div>' + (btn && !d && can('operador') ? '<button class="btn" data-id="' + a.id + '">Confirmar</button>' : '') + '</div>';
 }
-function drawCards() { $('mt').innerHTML = M.filter(function (m) { return P.hide.indexOf(m.id) < 0; }).map(function (m) { return '<button class="m ' + m.st + (m.id === sel ? ' sel' : '') + '" data-id="' + m.id + '"><div class="l">' + esc(m.n) + '</div><div class="v">' + f(m, m.v) + '</div><div class="s">' + esc(m.src) + '</div></button>'; }).join(''); }
+function fv(m, v) { // valor y unidad por separado para el tablero
+  if (v == null) return '—';
+  v = cv(m.id, v);
+  var n = m.id === 'temp' || m.id === 'hum' || m.id === 'niv' ? v.toFixed(1) : String(Math.round(v));
+  return n.replace('.', ',') + '<small>' + esc(uu(m)) + '</small>';
+}
+function drawCards() {
+  var list = M.filter(function (m) { return P.hide.indexOf(m.id) < 0; });
+  $('mt').innerHTML = list.map(function (m) {
+    return '<button class="m ' + m.st + (m.id === sel ? ' sel' : '') + '" data-id="' + m.id + '" aria-pressed="' + (m.id === sel) + '"><span class="l">' + esc(m.n) + '</span><span class="v">' + fv(m, m.v) + '</span>' +
+      '<span class="s"><span class="st ' + m.st + '">' + (m.stale && m.v != null ? 'Sin datos recientes' : STXT[m.st]) + '</span>' + (m.ts ? '<span>' + ago(m.ts) + '</span>' : '') + '</span></button>';
+  }).join('') || '<p class="empty" style="padding:16px">No hay lecturas para mostrar. Elige qué sensores ver en Personalizar.</p>';
+}
 function drawChart() {
-  var m = mm(sel); if (!m || m.h.length < 2) { $('chart').innerHTML = ''; $('ct').textContent = m ? m.n + ' — sin datos suficientes' : ''; return; }
+  var m = mm(sel) || M[0]; if (m) sel = m.id;
+  if (!m || m.h.length < 2) { $('chart').innerHTML = ''; $('cyl').innerHTML = ''; $('ct').textContent = m ? m.n + ': aún no hay datos suficientes' : ''; $('ctip').textContent = ''; return; }
   var h = m.h.map(function (v) { return cv(m.id, v); }), t = m.thr !== null ? cv(m.id, m.thr) : null, mn = Math.min.apply(0, h), mx = Math.max.apply(0, h);
   if (t !== null) { mn = Math.min(mn, t); mx = Math.max(mx, t); }
-  var r = (mx - mn) || 1, Y = function (v) { return 175 - (v - mn) / r * 160; }, n = h.length, body;
-  var pts = h.map(function (v, i) { return (i * 600 / (n - 1)).toFixed(0) + ',' + Y(v).toFixed(0); }).join(' ');
-  if (P.ctype === 'bars') { var bw = 600 / n; body = h.map(function (v, i) { var y = Y(v); return '<rect x="' + (i * bw + bw * .15) + '" y="' + y + '" width="' + bw * .7 + '" height="' + (180 - y) + '" rx="2" fill="var(--green)" opacity=".85"/>'; }).join(''); }
-  else body = (P.ctype === 'area' ? '<polygon fill="var(--green)" opacity=".18" points="' + pts + ' 600,180 0,180"/>' : '') + '<polyline fill="none" stroke="var(--green)" stroke-width="2.5" vector-effect="non-scaling-stroke" points="' + pts + '"/><circle cx="600" cy="' + Y(h[n - 1]) + '" r="5" fill="' + (m.st === 'r' ? 'var(--r)' : 'var(--green)') + '"/>';
-  $('ct').textContent = m.n + ' — últimas ' + n + ' lecturas (' + uu(m) + ')';
-  $('chart').innerHTML = (t !== null ? '<line x1="0" x2="600" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--r)" stroke-width="1.5" stroke-dasharray="5 4"/>' : '') + body;
+  var pad = (mx - mn) * .08 || 1; mn -= pad; mx += pad;
+  var r = mx - mn, Y = function (v) { return 180 - (v - mn) / r * 170; }, n = h.length, X = function (i) { return i * 600 / (n - 1); }, body;
+  var pts = h.map(function (v, i) { return X(i).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' ');
+  if (P.ctype === 'bars') { var bw = 600 / n; body = h.map(function (v, i) { var y = Y(v); return '<rect x="' + (i * bw + bw * .18) + '" y="' + y + '" width="' + bw * .64 + '" height="' + (190 - y) + '" rx="2" fill="var(--lenga)" opacity=".8"/>'; }).join(''); }
+  else body = (P.ctype === 'area' ? '<polygon fill="var(--lenga)" opacity=".14" points="' + pts + ' 600,190 0,190"/>' : '') + '<polyline fill="none" stroke="var(--lenga)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="' + pts + '"/>';
+  var c = m.st === 'r' ? 'var(--alerta)' : m.st === 'y' ? 'var(--coiron)' : 'var(--lenga)';
+  $('chart').innerHTML = (t !== null ? '<line x1="0" x2="600" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--alerta)" stroke-width="1.5" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>' : '') + body +
+    '<line id="cx" x1="0" x2="0" y1="0" y2="190" stroke="var(--muted)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"/>' +
+    '<circle cx="' + X(n - 1) + '" cy="' + Y(h[n - 1]) + '" r="5" fill="' + c + '" vector-effect="non-scaling-stroke"/>';
+  $('chart').setAttribute('aria-label', m.n + ': últimas ' + n + ' lecturas, entre ' + Math.min.apply(0, h).toFixed(1) + ' y ' + Math.max.apply(0, h).toFixed(1) + ' ' + uu(m));
+  var hmax = Math.max.apply(0, h), hmin = Math.min.apply(0, h), P2 = function (v) { return (Y(v) / 190 * 100).toFixed(1) + '%'; };
+  $('cyl').innerHTML = '<span style="top:' + P2(hmax) + '">' + String(Math.round(hmax * 10) / 10).replace('.', ',') + ' ' + esc(uu(m)) + '</span><span style="top:' + P2(hmin) + '">' + (Math.round(hmin * 10) / 10) + ' ' + esc(uu(m)) + '</span>' +
+    (t !== null ? '<span class="t" style="top:' + P2(t) + '">Umbral ' + (Math.round(t * 10) / 10) + '</span>' : '');
+  $('ct').textContent = m.n;
+  $('ctip').textContent = 'Ahora ' + f(m, m.v);
+  drawChart.m = m; drawChart.h = h; drawChart.X = X;
 }
+function chartPoint(e) {
+  var m = drawChart.m, h = drawChart.h; if (!m || !h) return;
+  var r = $('chart').getBoundingClientRect(), x = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+  var i = Math.max(0, Math.min(h.length - 1, Math.round(x / r.width * (h.length - 1)))), ln = $('cx');
+  if (ln) { ln.setAttribute('x1', drawChart.X(i)); ln.setAttribute('x2', drawChart.X(i)); ln.setAttribute('visibility', 'visible'); }
+  var back = h.length - 1 - i;
+  $('ctip').textContent = (back ? back + ' lectura' + (back > 1 ? 's' : '') + ' atrás: ' : 'Ahora ') + (Math.round(h[i] * 10) / 10).toString().replace('.', ',') + ' ' + uu(m);
+}
+function chartLeave() { var ln = $('cx'); if (ln) ln.setAttribute('visibility', 'hidden'); var m = drawChart.m; if (m) $('ctip').textContent = 'Ahora ' + f(m, m.v); }
+$('chart').addEventListener('pointermove', chartPoint); $('chart').addEventListener('pointerdown', chartPoint); $('chart').addEventListener('pointerleave', chartLeave);
+
+var HERO = {
+  g: ['i-ok', 'Todo en orden', 'Todas las variables están dentro de rango. No necesitas hacer nada.'],
+  y: ['i-warn', 'Revisa esto', ''], r: ['i-stop', 'Actúa ahora', ''], o: ['i-off', 'Sin datos recientes', 'Los sensores no han enviado lecturas en las últimas horas. Revisa la conexión y la batería.']
+};
 function drawSem() {
-  var w = 'g', m0 = null;
-  M.forEach(function (m) { if (m.st === 'r' && w !== 'r') { w = 'r'; m0 = m; } else if (m.st === 'y' && w === 'g') { w = 'y'; m0 = m; } });
-  $('sd').className = 'dot ' + w;
-  $('sb').textContent = !M.length ? 'Conectando…' : w === 'g' ? 'Cultivo en buen estado' : w === 'y' ? 'Cultivo con avisos' : 'Cultivo en riesgo';
-  $('ss').textContent = !M.length ? '' : w === 'g' ? 'Todas las variables dentro de rango. No necesitas hacer nada.' : 'Qué hacer primero: ' + m0.msg + '.';
+  var w = 'g', m0 = null, live = M.filter(function (m) { return !m.stale; });
+  live.forEach(function (m) { if (m.st === 'r' && w !== 'r') { w = 'r'; m0 = m; } else if (m.st === 'y' && w === 'g') { w = 'y'; m0 = m; } });
+  if (M.length && !live.length) w = 'o';
+  var H = HERO[w];
+  $('hero').className = 'hero ' + w;
+  $('sd').innerHTML = '<use href="#' + H[0] + '"/>';
+  $('sb').textContent = !M.length ? 'Conectando…' : H[1];
+  var extra = m0 ? m0.msg + ' (' + m0.n.toLowerCase() + ': ' + f(m0, m0.v) + ').' : H[2];
+  var more = live.filter(function (m) { return m !== m0 && m.st !== 'g'; }).length;
+  if (m0 && more) extra += ' Hay ' + more + ' variable' + (more > 1 ? 's' : '') + ' más con aviso.';
+  $('ss').textContent = M.length ? extra : '';
+  var stale = M.filter(function (m) { return m.stale; }).length, last = Math.max.apply(0, M.map(function (m) { return m.ts || 0; }).concat([0]));
+  var meta = [];
+  if (last) meta.push('Última lectura ' + ago(last));
+  if (stale && w !== 'o') meta.push(stale + ' sensor' + (stale > 1 ? 'es' : '') + ' sin datos recientes');
+  var p = pend().length; if (p) meta.push(p + ' alerta' + (p > 1 ? 's' : '') + ' por confirmar');
+  $('heroMeta').innerHTML = meta.map(esc).map(function (x) { return '<span>' + x + '</span>'; }).join('') + (SI.on ? '<span class="pill">Datos de demostración</span>' : '');
 }
 function drawTables() {
-  $('tb').innerHTML = SEN.map(function (s) { var m = s[3] && mm(s[3]), c = m ? m.st : 'o'; return '<tr><td><b>' + s[0] + '</b></td><td>' + s[1] + '</td><td>' + s[2] + '</td><td>' + (m && m.v != null ? f(m, m.v) + '<div class="hint" style="margin:0;font-size:11px">' + fdt(m.ts) + '</div>' : 'Sin datos') + '</td><td><span class="st ' + c + '">' + (c === 'r' ? 'Alerta' : c === 'y' ? 'Aviso' : c === 'g' ? 'Activo' : 'Sin señal') + '</span></td></tr>'; }).join('');
+  $('tb').innerHTML = M.map(function (m) {
+    var d = SM[m.id] || {}, c = m.st;
+    return '<tr><td><b>' + esc(d.hw || m.src) + '</b></td><td>' + esc(d.mide || m.n) + '</td><td>' + esc(d.donde || '') + '</td><td>' + (m.v != null ? '<span class="num">' + f(m, m.v) + '</span><span class="sub">' + ago(m.ts) + '</span>' : 'Nunca ha enviado datos') + '</td><td><span class="st ' + c + '">' + (m.stale && m.v != null ? 'Sin datos recientes' : STXT[c]) + '</span></td></tr>';
+  }).join('');
   var p = pend();
-  $('ra').innerHTML = p.length ? p.slice(0, 3).map(function (a) { return alertHTML(a, false); }).join('') : '<span style="color:var(--muted)">Sin alertas pendientes 🎉</span>';
+  $('ra').innerHTML = p.length ? p.slice(0, 3).map(function (a) { return alertHTML(a, false); }).join('') : '<p class="empty">No hay alertas pendientes.</p>';
   var n = A.filter(function (a) { return filt === 'all' || !a.confirmed_at; });
-  $('la').innerHTML = n.length ? n.map(function (a) { return alertHTML(a, true); }).join('') : '<span style="color:var(--muted)">Sin alertas pendientes</span>';
+  $('la').innerHTML = n.length ? n.map(function (a) { return alertHTML(a, true); }).join('') : '<p class="empty">' + (filt === 'pend' ? 'No hay alertas pendientes. Cuando un sensor pase un umbral, aparecerá aquí.' : 'Todavía no hay alertas en este invernadero.') + '</p>';
   $('bd').textContent = p.length; $('bd').setAttribute('data-n', p.length);
   $('aall').hidden = !p.length;
 }
-function setLive(on) { var e = $('live'); e.className = 'live' + (on ? '' : ' off'); e.textContent = !on ? 'SIN CONEXIÓN' : SI.on ? 'EN VIVO · DATOS SIMULADOS' : 'EN VIVO'; $('off').hidden = on; }
+function setLive(on) {
+  var e = $('live');
+  e.className = 'live' + (!on ? ' off' : SI.on ? ' sim' : '');
+  e.textContent = !on ? 'Sin conexión' : SI.on ? 'Demostración' : 'En vivo';
+  $('off').hidden = on;
+  if (!on) { var t = new Date(LASTOK); $('offtxt').textContent = LASTOK ? 'Sin conexión. Mostrando los datos guardados ' + (fdt(LASTOK).indexOf('Hoy') === 0 ? 'a las ' + p2(t.getHours()) + ':' + p2(t.getMinutes()) : 'el ' + fdt(LASTOK)) + '.' : 'Sin conexión con el servidor. Reintentando…'; }
+}
 function draw() {
-  drawCards(); drawChart(); drawSem(); drawTables();
+  drawCards(); drawChart(); drawSem(); drawTables(); drawOnb();
   $('frost').hidden = !(SI.on && can('admin'));
-  $('frost').textContent = SI.frost ? 'Volver a normal' : 'Simular helada';
-  $('frost').className = 'btn w-admin ' + (SI.frost ? '' : 'dng');
+  $('frost').textContent = SI.frost ? 'Volver a lecturas normales' : 'Simular helada';
   if (window.drawMap) drawMap();
 }
 function fillT() { ['temp', 'hum', 'vie', 'niv'].forEach(function (k) { $('t-' + k).value = TH[k]; }); }
+function sensorOptions() {
+  var o = M.map(function (m) { return '<option value="' + m.id + '">' + esc(m.n) + ' (' + esc(m.u) + ')</option>'; }).join('');
+  var a = $('msel').value, b = $('hs').value;
+  $('msel').innerHTML = o; $('hs').innerHTML = o;
+  if (mm(a)) $('msel').value = a;
+  $('hs').value = mm(b) ? b : mm('niv') ? 'niv' : (M[0] || {}).id;
+}
+function applyState(s) {
+  M = s.sensors; A = s.alerts; TH = s.settings; SI = s.sim;
+  if (s.farm) setFarm(s.farm);
+  if (s.user) { s.user.farm = s.farm; setUser(s.user); }
+}
+// Guarda el último estado para mostrarlo sin conexión
+function cacheKey() { return 'ps-cache-' + (ME ? ME.farm_id : 'x'); }
+function loadCache() { try { var c = JSON.parse(LS.get(cacheKey()) || 'null'); if (c && c.s && c.s.sensors) { LASTOK = c.at; applyState(c.s); draw(); return true; } } catch (e) {} return false; }
 
 async function poll() {
   if (!TOKEN) return;
   try {
     var s = await api('state');
-    M = s.sensors; A = s.alerts; TH = s.settings; SI = s.sim;
-    if (s.farm) setFarm(s.farm);
-    if (s.user) { s.user.farm = s.farm; setUser(s.user); }
+    applyState(s);
     var mx = A.reduce(function (a, x) { return Math.max(a, x.id); }, 0);
-    if (first) {
-      fillT(); buildSens();
-      var o = M.map(function (m) { return '<option value="' + m.id + '">' + esc(m.n) + ' (' + esc(m.u) + ')</option>'; }).join('');
-      $('msel').innerHTML = o; $('hs').innerHTML = o; $('hs').value = 'niv';
-      $('simon').checked = !!SI.on;
-    } else {
-      A.filter(function (x) { return x.id > lastA && !x.confirmed_at; }).slice(0, 2).forEach(function (x) { toast((x.level === 'r' ? '🚨 ' : '⚠️ ') + x.message); });
+    if (first) { fillT(); buildSens(); sensorOptions(); $('simon').checked = !!SI.on; }
+    else {
+      if ($('msel').options.length !== M.length) { sensorOptions(); buildSens(); }
+      A.filter(function (x) { return x.id > lastA && !x.confirmed_at; }).slice(0, 2).forEach(function (x) { toast((x.level === 'r' ? 'Alerta: ' : 'Aviso: ') + x.message); });
     }
-    lastA = mx; first = false; setLive(true); draw();
+    lastA = mx; first = false; LASTOK = Date.now(); setLive(true); draw();
+    LS.set(cacheKey(), JSON.stringify({ at: LASTOK, s: s }));
     if (NATIVE) runnerConfig();
-  } catch (e) { if (e.message !== 'auth') setLive(false); }
+  } catch (e) {
+    if (e.message === 'auth') return;
+    if (!M.length) loadCache();
+    setLive(false);
+  }
 }
 
+// ---------- Primeros pasos (cuentas nuevas) ----------
+var USERS_N = 0, NOTIF_ON = null;
+function drawOnb() {
+  var box = $('onb');
+  if (!ME || !can('admin') || LS.get('ps-onb-' + ME.farm_id) === 'x') { box.hidden = true; return; }
+  var steps = [
+    [!SI.on, 'Conecta tus sensores', 'Copia la clave de sensores en tu equipo y apaga los datos de demostración.', 'Ver clave', 'psens'],
+    [LS.get('ps-sens-' + ME.farm_id) === '1', 'Marca los sensores que tienes', 'Así el panel muestra solo lo que mides de verdad.', 'Elegir sensores', 'fsens'],
+    [CR.length > 0, 'Registra tu primer cultivo', 'Anota qué plantaste para seguir su crecimiento.', 'Crear cultivo', 'cultivo'],
+    [NOTIF_ON === true, 'Activa las notificaciones', 'Te avisamos de heladas y alertas rojas aunque no tengas la app abierta.', 'Activar', 'non'],
+    [USERS_N > 1, 'Suma a tu equipo', 'Crea cuentas para quienes trabajan contigo.', 'Agregar persona', 'nu']
+  ];
+  var done = steps.filter(function (x) { return x[0]; }).length;
+  if (done === steps.length) { box.hidden = true; return; }
+  box.hidden = false;
+  var next = steps.filter(function (x) { return !x[0]; })[0];
+  $('onbp').textContent = done + ' de ' + steps.length + ' listos';
+  $('onbbar').style.width = (done / steps.length * 100) + '%';
+  $('onbnext').innerHTML = '<div><b>' + next[1] + '</b><span>' + next[2] + '</span></div><button class="btn pri" data-onb="' + next[4] + '">' + next[3] + '</button>';
+  $('onbl').innerHTML = steps.map(function (x) {
+    return '<li class="' + (x[0] ? 'done' : '') + '"><span class="ck">' + (x[0] ? '<svg><use href="#i-check"/></svg>' : '') + '</span><div><b>' + x[1] + '</b><span>' + x[2] + '</span></div></li>';
+  }).join('');
+}
+$('onb').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-onb]'); if (!b) return;
+  var t = b.dataset.onb;
+  if (t === 'cultivo') { go('cultivo'); setTimeout(function () { $('nn').focus(); }, 100); return; }
+  go('ajustes');
+  setTimeout(function () { var el = $(t); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (el.focus) el.focus(); } }, 150);
+});
+$('onbx').onclick = function () { LS.set('ps-onb-' + ME.farm_id, 'x'); $('onb').hidden = true; toast('Puedes seguir configurando desde Ajustes'); };
+
 // ---------- Navegación ----------
+var MORE = ['mapa', 'historial', 'cultivo', 'personalizar', 'ajustes'];
 function go(v) {
   var b = document.querySelector('nav button[data-v="' + v + '"]'); if (!b) return;
+  closeMore();
   document.querySelectorAll('nav button,.view').forEach(function (x) { x.classList.remove('on'); });
   b.classList.add('on'); $('v-' + v).classList.add('on'); $('ttl').textContent = b.dataset.t; window.scrollTo(0, 0);
+  $('morebtn').classList.toggle('on', MORE.indexOf(v) >= 0);
   if (v === 'historial') loadHist();
   if (v === 'pronostico' && (!FCD || Date.now() - FCD.got > 15 * 6e4)) loadForecast();
   if (v === 'ajustes') loadAdmin();
   if (location.hash !== '#' + v) history.replaceState(null, '', '#' + v);
 }
-document.querySelectorAll('nav button').forEach(function (b) { b.onclick = function () { go(b.dataset.v); }; });
+function closeMore() { $('more').hidden = true; $('morebtn').setAttribute('aria-expanded', 'false'); }
+document.querySelectorAll('nav button[data-v]').forEach(function (b) { b.onclick = function () { go(b.dataset.v); }; });
+$('morebtn').onclick = function () { var o = $('more').hidden; $('more').hidden = !o; this.setAttribute('aria-expanded', String(o)); if (o) $('more').querySelector('button').focus(); };
+$('more').addEventListener('click', function (e) { var b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); else if (e.target === this) closeMore(); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('more').hidden) { closeMore(); $('morebtn').focus(); } });
+document.addEventListener('click', function (e) { var b = e.target.closest('.ph [data-go]'); if (b) go(b.dataset.go); });
 $('who').onclick = function () { go('ajustes'); };
 
 $('mt').addEventListener('click', function (e) { var b = e.target.closest('.m'); if (b) { sel = b.dataset.id; draw(); } });
@@ -158,8 +289,8 @@ document.addEventListener('click', function (e) {
   api('alerts/' + b.dataset.id, { method: 'PATCH' }).then(function () { toast('Alerta confirmada'); return poll(); }).catch(fail);
 });
 $('aall').onclick = function () { api('alerts/confirm-all', { method: 'POST' }).then(function (r) { toast(r.n + ' alertas confirmadas'); poll(); }).catch(fail); };
-document.querySelectorAll('.chips .btn[data-f]').forEach(function (b) { b.onclick = function () { filt = b.dataset.f; document.querySelectorAll('.chips .btn[data-f]').forEach(function (x) { x.classList.toggle('on', x === b); }); drawTables(); }; });
-$('frost').onclick = function () { api('sim', { method: 'PUT', body: { frost: !SI.frost } }).then(function (s) { SI = s; if (SI.frost) toast('Simulando helada y viento fuerte… las lecturas cambian cada minuto'); draw(); }).catch(fail); };
+document.querySelectorAll('.chips .chip[data-f]').forEach(function (b) { b.onclick = function () { filt = b.dataset.f; document.querySelectorAll('.chips .chip[data-f]').forEach(function (x) { x.classList.toggle('on', x === b); }); drawTables(); }; });
+$('frost').onclick = function () { api('sim', { method: 'PUT', body: { frost: !SI.frost } }).then(function (s) { SI = s; toast(SI.frost ? 'Simulando helada y viento fuerte. Las lecturas cambian en los próximos minutos.' : 'Lecturas de demostración normales'); draw(); }).catch(fail); };
 $('theme').onclick = function () { var d = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme:dark)').matches; P.theme = d ? 'light' : 'dark'; saveP(); };
 $('madd').onclick = function () {
   var v = parseFloat($('mval').value); if (isNaN(v)) { toast('Escribe un valor numérico'); return; }
@@ -202,14 +333,15 @@ async function loadForecast(force) {
 function drawForecast() {
   var d = FCD; if (!d) return;
   var up = new Date(d.updated);
-  $('fcinfo').textContent = 'Pronóstico para ' + d.place + ' · actualizado ' + p2(up.getHours()) + ':' + p2(up.getMinutes()) + (d.stale ? ' (sin conexión: se muestra el último disponible)' : '');
+  $('fcinfo').textContent = 'Pronóstico de 7 días para ' + d.place + ', actualizado a las ' + p2(up.getHours()) + ':' + p2(up.getMinutes()) + (d.stale ? '. Sin conexión: se muestra el último disponible.' : '.');
   var c = d.current;
   $('fcnow').hidden = !c;
-  if (c) $('fcnow').innerHTML = '<div class="ic">' + c.icon + '</div><div><div class="mt">Ahora en ' + esc(d.place) + '</div><div class="tp">' + tC(c.temp) + '</div></div><div class="mt">' + esc(c.text) + '<br>Viento ' + c.wind + ' km/h · Humedad ' + Math.round(c.hum) + '%</div>';
+  if (c) $('fcnow').innerHTML = '<div class="ic" aria-hidden="true">' + c.icon + '</div><div><div class="mt">Ahora en ' + esc(d.place) + '</div><div class="tp">' + tC(c.temp) + '</div></div><div class="mt">' + esc(c.text) + '<br>Viento ' + c.wind + ' km/h<br>Humedad ' + Math.round(c.hum) + '%</div>';
   $('fc').innerHTML = d.days.map(function (x) {
-    return '<div class="d ' + (x.level !== 'g' ? x.level : '') + '"><div class="ic">' + x.icon + '</div><b>' + esc(x.label) + ' · ' + tC(x.min) + ' / ' + tC(x.max) + (P.unit === 'F' ? '' : 'C') + '</b>' +
-      '<span style="font-size:13px">' + esc(x.text) + '</span>' +
-      '<div class="mx"><span>💨 ' + x.wind + ' km/h' + (x.gust ? ' (ráfagas ' + x.gust + ')' : '') + '</span><span>💧 ' + x.rain + ' mm' + (x.prob != null ? ' · ' + x.prob + '%' : '') + '</span></div>' +
+    return '<div class="d ' + (x.level !== 'g' ? x.level : '') + '"><div class="dh"><span class="dl">' + esc(x.label) + '</span><span class="ic" aria-hidden="true">' + x.icon + '</span></div>' +
+      '<div class="tt"><span class="mn">' + tC(x.min) + '</span><span class="sep">/</span>' + tC(x.max) + '</div>' +
+      '<div>' + esc(x.text) + '</div>' +
+      '<div class="mx"><span>Viento ' + x.wind + ' km/h' + (x.gust ? ', ráfagas ' + x.gust : '') + '</span><span>Lluvia ' + String(x.rain).replace('.', ',') + ' mm' + (x.prob != null ? ' (' + x.prob + '%)' : '') + '</span></div>' +
       (x.level !== 'g' ? '<span class="tg">' + (x.level === 'r' ? 'Riesgo alto' : 'Atención') + '</span>' : '') +
       '<ul>' + x.tips.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>';
   }).join('');
@@ -223,7 +355,7 @@ async function loadCrops() {
     if (!CR.some(function (x) { return x.id === cid; })) cid = CR.length ? CR[0].id : null;
     $('cs').innerHTML = CR.map(function (x) { return '<option value="' + x.id + '">' + esc(x.name) + '</option>'; }).join('');
     if (cid) $('cs').value = cid;
-    drawFicha();
+    drawFicha(); drawOnb();
   } catch (e) { fail(e); }
 }
 function drawFicha() {
@@ -282,7 +414,7 @@ async function loadAdmin() {
   drawFarmForm();
   try {
     var r = await Promise.all([api('sensor-key'), api('users')]);
-    SKEY = r[0].key; $('knew').hidden = r[0].fixed; drawKey(); drawUsers(r[1]);
+    SKEY = r[0].key; $('knew').hidden = r[0].fixed; drawKey(); drawUsers(r[1]); USERS_N = r[1].length; drawOnb();
   } catch (e) { fail(e); }
 }
 function drawKey() {
@@ -325,7 +457,7 @@ async function pushState() {
   try { var reg = await navigator.serviceWorker.getRegistration(); var s = reg && await reg.pushManager.getSubscription(); return !!s; } catch (e) { return false; }
 }
 async function drawNotif() {
-  var on = await pushState();
+  var on = await pushState(); NOTIF_ON = on; drawOnb();
   if (on === null) {
     $('ntxt').textContent = 'Este navegador no permite notificaciones push. En iPhone, primero agrega la página a la pantalla de inicio (Compartir → Agregar a inicio).';
     $('non').hidden = true; $('noff').hidden = true; $('ntest').hidden = true; return;
@@ -405,13 +537,14 @@ async function loadLocs() { if (LOCS.length) return; try { var s = await api('au
 function setFarm(f) {
   if (!f) return; FARM = f;
   $('farmline').textContent = f.name + ' · ' + f.place;
-  $('farmfoot').innerHTML = esc(f.name) + '<br>' + esc(f.place) + ', Magallanes';
+  $('farmfoot').innerHTML = '<b>' + esc(f.name) + '</b>' + esc(f.place) + ', Magallanes';
   document.title = f.name + ' — Patagón Sensor';
 }
 function setUser(u) {
   ME = u; document.documentElement.dataset.role = u.role;
   if (u.farm) setFarm(u.farm);
-  $('who').textContent = '👤 ' + u.name;
+  $('who').querySelector('span').textContent = u.name.split(' ')[0];
+  LS.set('ps-me', JSON.stringify(u));
   $('acct').innerHTML = '<b>' + esc(u.name) + '</b> · @' + esc(u.username) + ' <span class="role">' + ROLE_TXT[u.role] + '</span>';
   $('srvinfo').textContent = NATIVE ? 'Servidor: ' + SERVER : '';
 }
@@ -445,7 +578,7 @@ function showLogin(msg) {
   if (NATIVE) runnerConfig(true);
   setMode('login');
   $('lgerr').textContent = ''; if (msg) $('lgmsg').textContent = msg;
-  $('lg').classList.remove('chg'); $('lg').hidden = false; $('who').textContent = '';
+  $('lg').classList.remove('chg'); $('lg').hidden = false; $('who').querySelector('span').textContent = ''; LS.del('ps-me');
   lgState(); checkSetup();
   setTimeout(function () { ($('lguser').value ? $('lgpass') : $('lguser')).focus(); }, 50);
 }
@@ -486,6 +619,8 @@ async function drawFarmForm() {
   if (!FARM || !can('admin')) return;
   await loadLocs();
   $('fname').value = FARM.name; locOptions($('fplace'), FARM.place);
+  var on = FARM.sensors || Object.keys(SM);
+  $('fsens').innerHTML = Object.keys(SM).map(function (id) { return '<label class="chk"><input type="checkbox" data-fs="' + id + '"' + (on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(SNAME[id]) + ' <span class="hint" style="margin:0">(' + esc(SM[id].hw) + ')</span></label>'; }).join('');
   if ($('fplace').value === '__otra') { $('flat').value = FARM.lat; $('flon').value = FARM.lon; }
   document.querySelectorAll('.fll').forEach(function (x) { x.hidden = $('fplace').value !== '__otra'; });
 }
@@ -493,7 +628,9 @@ $('fplace').onchange = function () { var o = this.value === '__otra'; document.q
 $('fsave').onclick = function () {
   var b = Object.assign({ name: $('fname').value.trim() }, locBody($('fplace'), $('flat'), $('flon')));
   if (b.place === FARM.place && $('fplace').value !== '__otra') delete b.place;
-  api('farm', { method: 'PUT', body: b }).then(function (f) { setFarm(f); FCD = null; toast('Invernadero actualizado'); }).catch(fail);
+  b.sensors = Array.prototype.map.call(document.querySelectorAll('[data-fs]:checked'), function (x) { return x.dataset.fs; });
+  if (!b.sensors.length) { toast('Deja al menos un sensor marcado'); return; }
+  api('farm', { method: 'PUT', body: b }).then(function (f) { setFarm(f); FCD = null; LS.set('ps-sens-' + ME.farm_id, '1'); toast('Invernadero guardado'); poll(); }).catch(fail);
 };
 
 // ---------- Arranque ----------
@@ -518,5 +655,9 @@ if ('serviceWorker' in navigator && !NATIVE && location.protocol.indexOf('http')
 applyP();
 if (TOKEN && (SERVER || !NATIVE)) {
   $('lg').hidden = true;
-  api('me').then(function (u) { setUser(u); boot(); }).catch(function (e) { if (e.message !== 'auth') { setLive(false); $('lg').hidden = true; boot(); } });
+  api('me').then(function (u) { setUser(u); boot(); }).catch(function (e) {
+    if (e.message === 'auth') return;
+    try { var u = JSON.parse(LS.get('ps-me') || 'null'); if (u) setUser(u); } catch (x) {}
+    $('lg').hidden = true; loadCache(); setLive(false); boot();
+  });
 } else showLogin();

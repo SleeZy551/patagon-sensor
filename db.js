@@ -65,7 +65,7 @@ async function init() {
   const legacy = (await tableExists('users')) && !(await hasColumn('users', 'farm_id'));
   const stmts = [
     `create table if not exists farms(id ${ID()}, name text not null, place text not null, lat double precision not null,
-      lon double precision not null, sensor_key text not null unique, thresholds text, sim text, fc_alerts text, created_at bigint not null)`,
+      lon double precision not null, sensor_key text not null unique, thresholds text, sim text, fc_alerts text, sensors text, created_at bigint not null)`,
     `create table if not exists readings(id ${ID()}, farm_id bigint not null, sensor text not null, value double precision not null, ts bigint not null)`,
     `create table if not exists alerts(id ${ID()}, farm_id bigint not null, level text not null, sensor text, message text not null,
       created_at bigint not null, confirmed_at bigint, confirmed_by text)`,
@@ -84,6 +84,7 @@ async function init() {
   ];
   for (const s of stmts) await run(s);
   if (legacy) await migrateV4();
+  if (!(await hasColumn('farms', 'sensors'))) await run('alter table farms add column sensors text');
   for (const s of [
     'create index if not exists readings_farm_sensor_ts on readings(farm_id, sensor, ts)',
     'create index if not exists readings_ts on readings(ts)',

@@ -31,7 +31,7 @@ const api = async (p, o = {}) => {
 test.before(async () => {
   await new Promise(r => meteo.listen(0, r));
   Object.assign(process.env, {
-    DB_PATH: path.join(dir, 't.db'), PORT: '0', SIMULATE: 'true', SIM_EVERY: '3600', FORECAST_ALERTS: 'false',
+    DB_PATH: path.join(dir, 't.db'), PORT: '0', STALE_MINUTES: '30', SIMULATE: 'true', SIM_EVERY: '3600', FORECAST_ALERTS: 'false',
     FORECAST_URL: 'http://127.0.0.1:' + meteo.address().port + '/v1/forecast'
   });
   srv = await require('../server').start();
@@ -214,6 +214,17 @@ test('invernaderos separados: otra cuenta no ve ni toca datos ajenos', async () 
   assert.strictEqual((await api('state', { token: jose })).body.sensors.find(x => x.id === 'niv').v, 3);
   assert.notStrictEqual((await api('state', { token: admin })).body.sensors.find(x => x.id === 'niv').v, 3);
   assert.strictEqual((await api('alerts/new?after=0', { token: jose })).body.alerts.length, 1);
+  // datos viejos: el historial de demostración tiene 1 h y el límite de la prueba es 30 min
+  const st2 = (await api('state', { token: jose })).body;
+  assert.strictEqual(st2.sensors.find(x => x.id === 'temp').stale, true);
+  assert.strictEqual(st2.sensors.find(x => x.id === 'temp').st, 'o');
+  assert.strictEqual(st2.sensors.find(x => x.id === 'niv').stale, false);
+  // sensores instalados
+  assert.strictEqual((await api('farm', { method: 'PUT', token: jose, body: { sensors: [] } })).status, 400);
+  const fs2 = await api('farm', { method: 'PUT', token: jose, body: { sensors: ['niv', 'temp', 'xx'] } });
+  assert.deepStrictEqual(fs2.body.sensors, ['temp', 'niv']);
+  assert.deepStrictEqual((await api('state', { token: jose })).body.sensors.map(x => x.id), ['temp', 'niv']);
+  assert.strictEqual((await api('state', { token: admin })).body.sensors.length, 7, 'Ana sigue con todos');
   // umbrales y simulador independientes
   await api('settings', { method: 'PUT', token: jose, body: { temp: 5 } });
   assert.strictEqual((await api('state', { token: admin })).body.settings.temp, 0);

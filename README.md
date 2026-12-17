@@ -2,7 +2,9 @@
 
 Monitoreo de cultivos hidropónicos (INDAP Magallanes): **app Android**, panel web y servidor con API.
 
-- Lecturas en vivo de 7 sensores (temperatura y humedad de suelo, viento, luz PAR, CO₂, humedad foliar, nivel de agua), semáforo del cultivo, mapa del invernadero e historial por día.
+- Lecturas en vivo de hasta 7 sensores (temperatura y humedad de suelo, viento, luz PAR, CO₂, humedad foliar, nivel de agua). Cada invernadero marca los que tiene.
+- Pantalla de inicio con el estado del cultivo en palabras simples, lecturas con "hace X min", aviso de sensores sin datos recientes, gráfico con valores al tocar, mapa e historial por día.
+- Guía de primeros pasos para cuentas nuevas y funcionamiento sin conexión (muestra los últimos datos guardados).
 - **Alertas automáticas** por umbral y **notificaciones** en el celular, incluso con la app cerrada.
 - **Pronóstico real** de Punta Arenas (Open-Meteo) con recomendaciones: helada, viento, nieve y lluvia. Si viene una helada para hoy o mañana, se crea un aviso.
 - **Cada agricultor tiene su propio invernadero**: al crear una cuenta se crea un invernadero con sus propios datos, sensores (clave propia), alertas, cultivos, umbrales, simulador y localidad para el pronóstico. Nadie ve los datos de otro invernadero.
@@ -105,6 +107,7 @@ Sensores válidos: `temp, hum, vie, par, co2, fol, niv`. Opcional: `"ts":"2026-1
 | `SENSOR_KEY` | Clave fija para los sensores del primer invernadero (cada invernadero tiene la suya en Ajustes) |
 | `SIMULATE` / `SIM_EVERY` | Simulador (true/false) y segundos entre lecturas simuladas |
 | `RETAIN_DAYS` | Días que se guardan las lecturas (60) |
+| `STALE_MINUTES` | Minutos sin lecturas para marcar un sensor como "sin datos recientes" (120) |
 | `FORECAST_ALERTS` | `false` para no crear avisos por pronóstico |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Claves Web Push fijas (si faltan, se generan y guardan en la base) |
 
@@ -127,3 +130,7 @@ Todo se filtra por el invernadero del usuario que hace la consulta. La clave `X-
 npm test                                  # con SQLite temporal
 DATABASE_URL=postgres://... npm test      # con PostgreSQL
 ```
+
+## Diseño
+
+Colores inspirados en Magallanes (verde lenga, ámbar coirón, azul hielo) y dos tipografías libres incluidas en `public/fonts/` (licencia SIL OFL): Atkinson Hyperlegible Next para el texto, pensada para leer fácil, y Barlow Condensed para las lecturas.

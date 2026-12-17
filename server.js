@@ -25,6 +25,8 @@ const S = {
   niv: { n: 'Nivel de agua', u: '%', b: 78, src: 'Sensor de nivel', msg: 'Nivel de agua bajo — rellenar estanque' }
 };
 const DEF = { temp: 0, hum: 30, vie: 40, niv: 20 };
+const ALL = Object.keys(S);
+const STALE = +(process.env.STALE_MINUTES || 120) * 6e4; // sin lecturas en este tiempo = "sin datos recientes"
 const thr = (id, T) => (id in DEF ? T[id] : id === 'co2' ? 1000 : id === 'fol' ? 85 : null);
 function state(id, v, T) {
   if (v == null) return 'o';
@@ -54,7 +56,8 @@ async function getFarm(id) {
     id: Number(f.id), name: f.name, place: f.place, lat: f.lat, lon: f.lon, sensor_key: f.sensor_key,
     T: Object.assign({}, DEF, js(f.thresholds, {})),
     sim: Object.assign({ on: process.env.SIMULATE !== 'false', frost: false }, js(f.sim, {})),
-    fc: js(f.fc_alerts, {})
+    fc: js(f.fc_alerts, {}),
+    sensors: (js(f.sensors, ALL) || ALL).filter(x => S[x])
   };
   farmCache.set(id, farm);
   return farm;
@@ -65,7 +68,7 @@ async function saveFarm(id, fields) {
   farmCache.delete(Number(id));
   return getFarm(id);
 }
-const pubFarm = f => ({ id: f.id, name: f.name, place: f.place, lat: f.lat, lon: f.lon });
+const pubFarm = f => ({ id: f.id, name: f.name, place: f.place, lat: f.lat, lon: f.lon, sensors: f.sensors });
 const newKey = () => 'ps_' + crypto.randomBytes(18).toString('base64url');
 function pickLocation(b) {
   const L = LOCATIONS.find(l => l.place === b.place);
@@ -281,6 +284,12 @@ app.put('/api/farm', need('admin'), w(async (req, res) => {
     if (!loc) return res.status(400).json({ error: 'Localidad o coordenadas inválidas' });
     Object.assign(f, { place: loc.place, lat: loc.lat, lon: loc.lon, fc_alerts: null });
   }
+  if (b.sensors !== undefined) {
+    if (!Array.isArray(b.sensors)) return res.status(400).json({ error: 'Lista de sensores inválida' });
+    const list = ALL.filter(x => b.sensors.includes(x));
+    if (!list.length) return res.status(400).json({ error: 'Deja al menos un sensor activo' });
+    f.sensors = JSON.stringify(list);
+  }
   if (!Object.keys(f).length) return res.status(400).json({ error: 'Nada que cambiar' });
   res.json(pubFarm(await saveFarm(req.farm.id, f)));
 }));
@@ -359,9 +368,11 @@ app.get('/api/state', w(async (req, res) => {
   const cur = {}, hist = {};
   l.rows.forEach(x => { cur[x.sensor] = x; });
   h.rows.forEach(x => (hist[x.sensor] = hist[x.sensor] || []).push(x.value));
-  const sensors = Object.keys(S).map(id => {
-    const v = cur[id] ? cur[id].value : null;
-    return { id, n: S[id].n, u: S[id].u, src: S[id].src, msg: S[id].msg, v, ts: cur[id] ? Number(cur[id].ts) : null, st: state(id, v, F.T), thr: thr(id, F.T), h: hist[id] || [] };
+  const now = Date.now();
+  const sensors = F.sensors.map(id => {
+    const v = cur[id] ? cur[id].value : null, ts = cur[id] ? Number(cur[id].ts) : null;
+    const stale = ts === null || now - ts > STALE;
+    return { id, n: S[id].n, u: S[id].u, src: S[id].src, msg: S[id].msg, v, ts, stale, st: stale ? 'o' : state(id, v, F.T), thr: thr(id, F.T), h: hist[id] || [] };
   });
   res.json({ sensors, alerts: a.rows.map(x => Object.assign(x, { id: Number(x.id) })), settings: F.T, sim: F.sim, user: req.user, farm: pubFarm(F), now: Date.now() });
 }));
@@ -507,7 +518,7 @@ async function simTick() {
     const F = await getFarm(fid);
     if (!F.sim.on) continue;
     const c = cur.get(fid) || {}; cur.set(fid, c);
-    for (const id in S) {
+    for (const id of F.sensors) {
       const s = S[id];
       if (c[id] == null) c[id] = s.b;
       let tg = s.b;

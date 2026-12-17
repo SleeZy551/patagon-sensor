@@ -1,5 +1,7 @@
 // Service worker: funciona sin conexión (archivos del panel) y recibe notificaciones push.
-var C = 'ps-v4', F = ['./', 'index.html', 'style.css', 'app.js', 'map.js', 'config.js', 'icon.svg', 'manifest.webmanifest'];
+var C = 'ps-v5', F = ['./', 'index.html', 'style.css', 'app.js', 'map.js', 'config.js', 'icon.svg', 'manifest.webmanifest',
+  'fonts/atkinson-hyperlegible-next-latin-400-normal.woff2', 'fonts/atkinson-hyperlegible-next-latin-700-normal.woff2',
+  'fonts/barlow-condensed-latin-500-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2'];
 self.addEventListener('install', function (e) { self.skipWaiting(); e.waitUntil(caches.open(C).then(function (c) { return c.addAll(F); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== C; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); })); });
 self.addEventListener('fetch', function (e) {
