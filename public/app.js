@@ -74,13 +74,30 @@ function applyP() {
   h.classList.toggle('no-charts', !P.charts); h.classList.toggle('no-motion', !P.motion);
   ['sem', 'mt', 'chart', 'alert'].forEach(function (k) { h.classList.toggle('hide-' + k, !P.sec[k]); var c = document.querySelector('[data-sec="' + k + '"]'); if (c) c.checked = !!P.sec[k]; });
   $('p-theme').value = P.theme; $('p-size').value = P.size; $('p-view').value = P.view; $('p-unit').value = P.unit; $('p-ctype').value = P.ctype; $('p-motion').checked = P.motion; $('p-charts').checked = P.charts;
-  buildSens(); if (M.length) draw(); if (FCD) drawForecast();
+  buildSens(); segs(); if (M.length) draw(); if (FCD) drawForecast();
+}
+// Convierte los menús cortos (select.seg) en botones segmentados; el select sigue guardando el valor
+function segs() {
+  document.querySelectorAll('select.seg').forEach(function (sel) {
+    if (!sel._seg) {
+      var g = document.createElement('div'); g.className = 'segc'; g.setAttribute('role', 'radiogroup');
+      var lab = sel.parentNode.querySelector('.fl'); if (lab) { lab.id = lab.id || 'fl-' + sel.id; g.setAttribute('aria-labelledby', lab.id); }
+      sel.after(g); sel._seg = g;
+      g.addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b || b.dataset.v === sel.value) return; sel.value = b.dataset.v; sel.dispatchEvent(new Event('change')); segs(); });
+      g.addEventListener('keydown', function (e) {
+        if (['ArrowLeft', 'ArrowRight'].indexOf(e.key) < 0) return;
+        var o = Array.prototype.map.call(sel.options, function (x) { return x.value; }), i = o.indexOf(sel.value) + (e.key === 'ArrowRight' ? 1 : -1);
+        if (i < 0 || i >= o.length) return; e.preventDefault(); sel.value = o[i]; sel.dispatchEvent(new Event('change')); segs(); g.querySelector('[data-v="' + o[i] + '"]').focus();
+      });
+    }
+    sel._seg.innerHTML = Array.prototype.map.call(sel.options, function (o) { var on = o.value === sel.value; return '<button type="button" role="radio" aria-checked="' + on + '" tabindex="' + (on ? 0 : -1) + '" data-v="' + esc(o.value) + '">' + esc(o.textContent) + '</button>'; }).join('');
+  });
 }
 function cv(id, v) { return id === 'temp' && P.unit === 'F' ? v * 1.8 + 32 : v; }
 function uu(m) { return m.id === 'temp' && P.unit === 'F' ? '°F' : m.u; }
 function tC(v) { return P.unit === 'F' ? Math.round(v * 1.8 + 32) + '°F' : Math.round(v) + '°'; }
 function thrTxt(m) { return (Math.round(cv(m.id, m.thr) * 10) / 10) + ' ' + uu(m); }
-function buildSens() { var e = $('p-sens'); if (!e || !M.length) return; e.innerHTML = M.map(function (m) { return '<label class="chk"><input type="checkbox" data-s="' + m.id + '"' + (P.hide.indexOf(m.id) < 0 ? ' checked' : '') + '> ' + esc(m.n) + '</label>'; }).join(''); }
+function buildSens() { var e = $('p-sens'); if (!e || !M.length) return; e.innerHTML = M.map(function (m) { return '<label class="tile"><input type="checkbox" data-s="' + m.id + '"' + (P.hide.indexOf(m.id) < 0 ? ' checked' : '') + '><span><b>' + esc(m.n) + '</b><small>' + esc((SM[m.id] || {}).hw || '') + ' · ' + esc((SM[m.id] || {}).donde || '') + '</small></span></label>'; }).join(''); }
 function f(m, v) { if (v == null) return '—'; v = cv(m.id, v); return String(m.id === 'temp' || m.id === 'hum' || m.id === 'niv' ? v.toFixed(1) : Math.round(v)).replace('.', ',') + (m.u === '%' ? '%' : ' ' + uu(m)); }
 
 // ---------- Panel ----------
@@ -282,6 +299,7 @@ $('more').addEventListener('click', function (e) { var b = e.target.closest('[da
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('more').hidden) { closeMore(); $('morebtn').focus(); } });
 document.addEventListener('click', function (e) { var b = e.target.closest('.ph [data-go]'); if (b) go(b.dataset.go); });
 $('who').onclick = function () { go('ajustes'); };
+$('subnav').addEventListener('click', function (e) { var b = e.target.closest('[data-to]'); if (!b) return; var t = $(b.dataset.to); if (t) { t.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); var h = t.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } } });
 
 $('mt').addEventListener('click', function (e) { var b = e.target.closest('.m'); if (b) { sel = b.dataset.id; draw(); } });
 document.addEventListener('click', function (e) {
@@ -361,19 +379,22 @@ async function loadCrops() {
 }
 function drawFicha() {
   var c = CR.filter(function (x) { return x.id == cid; })[0];
-  if (!c) { $('ficha').innerHTML = '<span style="color:var(--muted)">Aún no hay cultivos.' + (can('operador') ? ' Crea uno abajo.' : '') + '</span>'; return; }
+  $('v-cultivo').classList.toggle('nocrops', !CR.length);
+  if (!c) { $('ficha').innerHTML = '<div class="emptycard"><p>Aún no hay cultivos en este invernadero. Registra lo que plantaste para seguir su altura y ancho semana a semana.</p>' + (can('operador') ? '<button class="btn pri" id="firstcrop">Crear mi primer cultivo</button>' : '') + '</div>'; return; }
   var ms = c.meas, l = ms[ms.length - 1], p = ms[ms.length - 2], age = Math.max(0, Math.floor((Date.now() - new Date(c.planted + 'T12:00:00')) / 864e5));
   $('ficha').innerHTML = '<div style="font-size:34px">' + (EMO[c.type] || '🌱') + '</div><b>' + esc(c.name) + '</b><div style="color:var(--muted);font-size:12px">' + esc(c.system || '') + ' · ' + esc(c.zone || '') + ' · ' + age + ' días desde siembra</div>' +
     (l ? '<div style="margin:6px 0">Última medida (' + l.d + '): altura <b>' + l.h + ' cm</b>, ancho <b>' + l.w + ' cm</b>' + (p ? ' <span style="color:var(--green)">(' + (l.h >= p.h ? '+' : '') + (Math.round((l.h - p.h) * 10) / 10) + ' cm de altura)</span>' : '') + '</div>' : '<div style="margin:6px 0;color:var(--muted)">Sin medidas aún.</div>') +
     ms.slice(-5).reverse().map(function (x) { return '<div style="color:var(--muted);font-size:12px">' + x.d + ' · ' + x.h + ' × ' + x.w + ' cm</div>'; }).join('');
 }
 $('cs').onchange = function () { cid = +this.value; drawFicha(); };
+$('ficha').addEventListener('click', function (e) { if (e.target.id === 'firstcrop') { $('newcrop').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('nn').focus(); } });
 $('hadd').onclick = function () { var h = parseFloat($('hh').value), w = parseFloat($('hw').value); if (!cid || isNaN(h) || isNaN(w)) { toast('Elige un cultivo y escribe altura y ancho'); return; } api('crops/' + cid + '/measurements', { method: 'POST', body: { height: h, width: w } }).then(function () { $('hh').value = ''; $('hw').value = ''; toast('Medida registrada'); loadCrops(); }).catch(fail); };
 $('carc').onclick = function () { if (cid && confirm('¿Archivar este cultivo? Sus datos se conservan.')) api('crops/' + cid, { method: 'PATCH' }).then(function () { toast('Cultivo archivado'); loadCrops(); }).catch(fail); };
 $('nadd').onclick = function () { var n = $('nn').value.trim(); if (!n) { toast('Escribe un nombre'); return; } api('crops', { method: 'POST', body: { name: n, type: $('ntp').value, system: $('nsy').value, zone: $('nzo').value } }).then(function (r) { $('nn').value = ''; cid = r.id; toast('Cultivo creado'); loadCrops(); }).catch(fail); };
 async function loadYields() {
   try {
-    var Y = await api('yields'), top = Math.max.apply(0, Y.map(function (y) { return y.kg; }).concat([2])) * 1.1, sp = 280 / Math.max(Y.length, 1), bw = Math.min(45, sp * .7);
+    var Y = await api('yields'); $('bars').hidden = !Y.length; $('bars0').hidden = !!Y.length;
+    var top = Math.max.apply(0, Y.map(function (y) { return y.kg; }).concat([2])) * 1.1, sp = 280 / Math.max(Y.length, 1), bw = Math.min(45, sp * .7);
     $('bars').innerHTML = Y.map(function (t, i) { var h = t.kg / top * 100, x = 10 + i * sp + (sp - bw) / 2; return '<rect x="' + x + '" y="' + (130 - h) + '" width="' + bw + '" height="' + h + '" rx="4" fill="var(--green)"/><text x="' + (x + bw / 2) + '" y="' + (124 - h) + '" text-anchor="middle" font-size="11" fill="var(--ink)">' + t.kg + '</text><text x="' + (x + bw / 2) + '" y="148" text-anchor="middle" font-size="10" fill="var(--muted)">' + esc(t.season) + '</text>'; }).join('');
   } catch (e) { fail(e); }
 }
@@ -430,7 +451,8 @@ $('knew').onclick = function () { if (confirm('¿Generar una clave nueva? Los se
 function drawUsers(U) {
   $('ulist').innerHTML = U.map(function (u) {
     var me = ME && u.id === ME.id;
-    return '<div class="ul" data-u="' + u.id + '"><div class="nm"><b>' + esc(u.name) + '</b>' + (me ? ' (tú)' : '') + '<small>@' + esc(u.username) + '</small></div>' +
+    var ini = u.name.split(/\s+/).map(function (x) { return x[0]; }).join('').slice(0, 2).toUpperCase();
+    return '<div class="ul" data-u="' + u.id + '"><span class="av" aria-hidden="true">' + esc(ini) + '</span><div class="nm"><b>' + esc(u.name) + '</b>' + (me ? ' (tú)' : '') + '<small>@' + esc(u.username) + '</small></div>' +
       '<select data-act="role"' + (me ? ' disabled' : '') + '>' + ['lector', 'operador', 'admin'].map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + ROLE_TXT[r] + '</option>'; }).join('') + '</select>' +
       '<button class="btn" data-act="pass">Nueva contraseña</button>' + (me ? '' : '<button class="btn" data-act="del">Borrar</button>') + '</div>';
   }).join('');
@@ -621,7 +643,7 @@ async function drawFarmForm() {
   await loadLocs();
   $('fname').value = FARM.name; locOptions($('fplace'), FARM.place);
   var on = FARM.sensors || Object.keys(SM);
-  $('fsens').innerHTML = Object.keys(SM).map(function (id) { return '<label class="chk"><input type="checkbox" data-fs="' + id + '"' + (on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(SNAME[id]) + ' <span class="hint" style="margin:0">(' + esc(SM[id].hw) + ')</span></label>'; }).join('');
+  $('fsens').innerHTML = Object.keys(SM).map(function (id) { return '<label class="tile"><input type="checkbox" data-fs="' + id + '"' + (on.indexOf(id) >= 0 ? ' checked' : '') + '><span><b>' + esc(SNAME[id]) + '</b><small>' + esc(SM[id].hw) + ' · ' + esc(SM[id].donde) + '</small></span></label>'; }).join('');
   if ($('fplace').value === '__otra') { $('flat').value = FARM.lat; $('flon').value = FARM.lon; }
   document.querySelectorAll('.fll').forEach(function (x) { x.hidden = $('fplace').value !== '__otra'; });
 }

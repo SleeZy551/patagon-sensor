@@ -132,7 +132,7 @@
 
     <section class="view" id="v-historial">
       <div class="vh"><h2>Historial por día</h2></div>
-      <div class="form" style="margin-bottom:14px"><label>Variable<select id="hs"></select></label><label>Período<select id="hd"><option value="7">7 días</option><option value="14" selected>14 días</option><option value="30">30 días</option></select></label></div>
+      <div class="form" style="margin-bottom:14px"><label>Variable<select id="hs"></select></label><div class="field"><span class="fl">Período</span><select id="hd" class="seg"><option value="7">7 días</option><option value="14" selected>14 días</option><option value="30">30 días</option></select></div></div>
       <div class="panel gr"><h3 id="ht"></h3><svg class="ch" id="hbars" viewBox="0 0 600 190" preserveAspectRatio="none" role="img"></svg><div class="lg"><span id="h0"></span><span id="h1"></span></div></div>
       <div class="ts"><table><thead><tr><th>Día</th><th>Promedio</th><th>Mín.</th><th>Máx.</th><th>Lecturas</th><th>Alertas</th></tr></thead><tbody id="htb"></tbody></table></div>
     </section>
@@ -154,12 +154,12 @@
     <section class="view" id="v-cultivo">
       <div class="vh"><h2>Cultivos</h2></div>
       <div class="row">
-        <div class="panel"><h3>Ficha de planta</h3><div class="form"><label>Cultivo<select id="cs"></select></label></div><div id="ficha" style="margin-top:12px"></div>
-          <div class="form w-op" style="margin-top:14px"><label>Altura (cm)<input id="hh" type="number" step="0.1" inputmode="decimal"></label><label>Ancho (cm)<input id="hw" type="number" step="0.1" inputmode="decimal"></label><button class="btn pri" id="hadd">Registrar medida</button><button class="btn" id="carc">Archivar cultivo</button></div></div>
-        <div class="panel"><h3>Rendimiento por temporada (kg/m²)</h3><svg id="bars" class="ch gr" viewBox="0 0 300 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Rendimiento por temporada"></svg>
+        <div class="panel"><h3>Ficha de planta</h3><div class="form needcrop"><label>Cultivo<select id="cs"></select></label></div><div id="ficha" style="margin-top:12px"></div>
+          <div class="form w-op needcrop" style="margin-top:14px"><label>Altura (cm)<input id="hh" type="number" step="0.1" inputmode="decimal"></label><label>Ancho (cm)<input id="hw" type="number" step="0.1" inputmode="decimal"></label><button class="btn pri" id="hadd">Registrar medida</button><button class="btn" id="carc">Archivar cultivo</button></div></div>
+        <div class="panel"><h3>Rendimiento por temporada (kg/m²)</h3><svg id="bars" class="ch gr" viewBox="0 0 300 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Rendimiento por temporada"></svg><p class="empty" id="bars0" hidden>Aún no hay temporadas registradas. Cuando cosechas, anota los kg por metro cuadrado para comparar año a año.</p>
           <div class="form w-op"><label>Temporada<input id="ys" placeholder="2026-27" size="8"></label><label>kg/m²<input id="yk" type="number" step="0.1" inputmode="decimal"></label><button class="btn" id="yadd">Guardar temporada</button></div></div>
       </div>
-      <div class="panel w-op"><h3>Nuevo cultivo</h3><div class="form">
+      <div class="panel w-op" id="newcrop"><h3>Nuevo cultivo</h3><div class="form">
         <label>Nombre<input id="nn" placeholder="Lechuga bandeja 2" maxlength="60"></label>
         <label>Tipo<select id="ntp"><option value="frutilla">Frutilla</option><option value="lechuga">Lechuga</option><option value="albahaca">Albahaca</option><option value="tomate">Tomate</option><option value="espinaca">Espinaca</option><option value="otro">Otro</option></select></label>
         <label>Sistema<select id="nsy"><option>NFT</option><option>DWC</option><option>Sustrato</option><option>Suelo</option></select></label>
@@ -169,59 +169,62 @@
 
     <section class="view" id="v-ajustes">
       <div class="vh"><h2>Ajustes</h2></div>
-      <div class="panel"><h3>Mi cuenta</h3>
+      <div class="subnav" id="subnav" role="navigation" aria-label="Secciones de ajustes"><button data-to="s-cuenta">Cuenta</button><button data-to="s-inv" class="w-admin">Invernadero</button><button data-to="s-notif">Notificaciones</button><button data-to="s-umb" class="w-admin">Umbrales</button><button data-to="psens" class="w-admin">Sensores reales</button><button data-to="s-users" class="w-admin">Equipo</button><button data-to="s-datos">Respaldo</button></div>
+      <div class="panel" id="s-cuenta"><h3>Mi cuenta</h3>
         <p class="acct" id="acct"></p>
         <div class="form"><label>Contraseña actual<input id="pw0" type="password" autocomplete="current-password"></label><label>Nueva contraseña<input id="pw1" type="password" autocomplete="new-password" minlength="6"></label><button class="btn" id="pwsave">Cambiar contraseña</button><button class="btn dng" id="logout">Cerrar sesión</button></div>
         <p class="hint" style="margin:12px 0 0" id="srvinfo"></p></div>
-      <div class="panel w-admin"><h3>Mi invernadero</h3>
+      <div class="panel w-admin" id="s-inv"><h3>Mi invernadero</h3>
         <p class="hint">Los datos, sensores, alertas y usuarios de este invernadero son solo de tu equipo. La localidad define el pronóstico.</p>
         <div class="form"><label>Nombre<input id="fname" maxlength="60"></label><label>Localidad<select id="fplace"></select></label>
           <label class="fll" hidden>Latitud<input id="flat" type="number" step="0.0001" inputmode="decimal"></label><label class="fll" hidden>Longitud<input id="flon" type="number" step="0.0001" inputmode="decimal"></label></div>
         <h4>Sensores que tienes</h4>
-        <div class="checks" id="fsens"></div>
+        <p class="hint">Marca solo los que tienes instalados. Los demás no aparecen en el panel.</p>
+        <div class="tiles" id="fsens"></div>
         <button class="btn pri" id="fsave" style="margin-top:12px">Guardar invernadero</button></div>
-      <div class="panel"><h3>Notificaciones</h3>
+      <div class="panel" id="s-notif"><h3>Notificaciones</h3>
         <p class="hint" id="ntxt">Recibe un aviso en este dispositivo cuando haya una alerta roja o se pronostique una helada.</p>
         <div class="form"><button class="btn pri" id="non">Activar notificaciones</button><button class="btn" id="noff" hidden>Desactivar</button><button class="btn" id="ntest" hidden>Enviar prueba</button></div></div>
-      <div class="panel w-admin"><h3>Umbrales de alerta</h3><div class="form">
-        <label>Helada: temp. de suelo bajo (°C)<input id="t-temp" type="number" step="0.5"></label>
-        <label>Riego: humedad de suelo bajo (%)<input id="t-hum" type="number"></label>
-        <label>Viento sobre (km/h)<input id="t-vie" type="number"></label>
-        <label>Nivel de agua bajo (%)<input id="t-niv" type="number"></label>
-        <button class="btn pri" id="tsave">Guardar umbrales</button><button class="btn" id="treset">Restaurar</button></div></div>
+      <div class="panel w-admin" id="s-umb"><h3>Umbrales de alerta</h3>
+        <p class="hint">Cuando una lectura cruza estos valores, la app crea una alerta y avisa al equipo.</p>
+        <div class="tlist"><label class="num"><span class="ct">Helada<small>Alerta si la temperatura del suelo baja de</small></span><span class="unit"><input id="t-temp" type="number" step="0.5" inputmode="decimal"><em>°C</em></span></label><label class="num"><span class="ct">Riego<small>Alerta si la humedad del suelo baja de</small></span><span class="unit"><input id="t-hum" type="number" step="1" inputmode="decimal"><em>%</em></span></label><label class="num"><span class="ct">Viento fuerte<small>Alerta si el viento supera</small></span><span class="unit"><input id="t-vie" type="number" step="1" inputmode="decimal"><em>km/h</em></span></label><label class="num"><span class="ct">Agua del estanque<small>Alerta si el nivel baja de</small></span><span class="unit"><input id="t-niv" type="number" step="1" inputmode="decimal"><em>%</em></span></label></div>
+        <div class="form" style="margin-top:14px"><button class="btn pri" id="tsave">Guardar umbrales</button><button class="btn" id="treset">Restaurar valores</button></div></div>
       <div class="panel w-admin" id="psens"><h3>Conectar sensores reales</h3>
         <p class="hint">Tus sensores (ESP32, Arduino con wifi, etc.) envían lecturas con esta clave. Guárdala como una contraseña.</p>
         <div class="keyrow"><code id="skey">••••••••</code><button class="btn" id="kshow">Mostrar</button><button class="btn" id="kcopy">Copiar</button><button class="btn" id="knew">Generar otra</button></div>
         <details class="ex"><summary>Ejemplo de envío</summary><pre id="kex"></pre></details>
-        <label class="chk" style="margin-top:12px"><input type="checkbox" id="simon"> Datos de demostración (simulador). Apágalo cuando conectes sensores reales.</label>
+        <div class="tlist" style="margin-top:14px"><label class="chk"><span class="ct">Datos de demostración<small>El simulador genera lecturas de ejemplo. Apágalo cuando conectes tus sensores.</small></span><input type="checkbox" id="simon"></label></div>
         <button class="btn dng" id="frost" hidden>Simular helada</button></div>
-      <div class="panel w-admin"><h3>Usuarios de este invernadero</h3>
+      <div class="panel w-admin" id="s-users"><h3>Usuarios de este invernadero</h3>
         <p class="hint"><b>Lector</b>: solo mira. <b>Operador</b>: registra datos, medidas y confirma alertas. <b>Administrador</b>: además cambia ajustes y usuarios.</p>
         <div id="ulist"></div>
         <div class="form" style="margin-top:14px"><label>Usuario<input id="nu" autocomplete="off" placeholder="pedro" autocapitalize="none"></label><label>Nombre<input id="nun" placeholder="Pedro Soto"></label><label>Rol<select id="nur"><option value="operador">Operador</option><option value="lector">Lector</option><option value="admin">Administrador</option></select></label><label>Contraseña inicial<input id="nup" type="text" autocomplete="off" minlength="6"></label><button class="btn pri" id="nuadd">Crear usuario</button></div></div>
-      <div class="panel"><h3>Respaldo de datos</h3><div class="form"><label>Exportar últimos<select id="xd"><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label><button class="btn" id="csv">Exportar lecturas (CSV)</button></div>
+      <div class="panel" id="s-datos"><h3>Respaldo de datos</h3><div class="form"><label>Exportar últimos<select id="xd"><option value="7">7 días</option><option value="30">30 días</option><option value="90">90 días</option></select></label><button class="btn" id="csv">Exportar lecturas (CSV)</button></div>
         <p class="hint" style="margin:12px 0 0">El CSV se abre en Excel y sirve de respaldo para postular a fondos.</p></div>
     </section>
 
     <section class="view" id="v-personalizar">
       <div class="vh"><h2>Personalizar</h2><p class="hint">Estos cambios se guardan solo en este dispositivo.</p></div>
-      <div class="panel"><h3>Vista rápida</h3><div class="form"><button class="btn" data-preset="simple">Simple: solo lo importante</button><button class="btn" data-preset="full">Completa</button><button class="btn" data-preset="reset">Restablecer todo</button></div></div>
-      <div class="panel"><h3>Apariencia</h3><div class="form">
-        <label>Tema<select id="p-theme"><option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
-        <label>Tamaño del texto<select id="p-size"><option value="n">Normal</option><option value="l">Grande</option><option value="xl">Muy grande</option></select></label>
-        <label>Lecturas como<select id="p-view"><option value="cards">Tablero</option><option value="list">Lista</option></select></label>
-        <label>Temperatura en<select id="p-unit"><option value="C">°C</option><option value="F">°F</option></select></label></div>
-        <label class="chk"><input type="checkbox" id="p-motion"> Animaciones</label></div>
+      <div class="panel"><h3>Vista rápida</h3>
+        <div class="presets">
+          <button class="preset" data-preset="simple"><b>Simple</b><span>Letra grande, sin gráficos: solo el estado, las lecturas y las alertas.</span></button>
+          <button class="preset" data-preset="full"><b>Completa</b><span>Estado, lecturas, gráfico y alertas en la pantalla de inicio.</span></button>
+          <button class="preset" data-preset="reset"><b>Original</b><span>Vuelve a como venía la app.</span></button>
+        </div></div>
+      <div class="panel"><h3>Apariencia</h3>
+        <div class="fields">
+          <div class="field"><span class="fl">Tema</span><select id="p-theme" class="seg"><option value="auto">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
+          <div class="field"><span class="fl">Tamaño del texto</span><select id="p-size" class="seg"><option value="n">Normal</option><option value="l">Grande</option><option value="xl">Muy grande</option></select></div>
+          <div class="field"><span class="fl">Lecturas como</span><select id="p-view" class="seg"><option value="cards">Tablero</option><option value="list">Lista</option></select></div>
+          <div class="field"><span class="fl">Temperatura en</span><select id="p-unit" class="seg"><option value="C">°C</option><option value="F">°F</option></select></div>
+        </div>
+        <div class="tlist"><label class="chk"><span class="ct">Animaciones<small>Movimiento suave en el indicador en vivo y en las alertas del mapa.</small></span><input type="checkbox" id="p-motion"></label></div></div>
       <div class="panel"><h3>Gráficos</h3>
-        <label class="chk"><input type="checkbox" id="p-charts"> Mostrar gráficos (si lo apagas, solo ves números)</label>
-        <div class="form"><label>Tipo de gráfico<select id="p-ctype"><option value="line">Línea</option><option value="bars">Barras</option><option value="area">Área</option></select></label></div></div>
+        <div class="tlist"><label class="chk"><span class="ct">Mostrar gráficos<small>Si lo apagas, solo ves números.</small></span><input type="checkbox" id="p-charts"></label></div>
+        <div class="field"><span class="fl">Tipo de gráfico</span><select id="p-ctype" class="seg"><option value="line">Línea</option><option value="bars">Barras</option><option value="area">Área</option></select></div></div>
       <div class="panel"><h3>Qué mostrar en Inicio</h3>
-        <label class="chk"><input type="checkbox" data-sec="sem"> Estado del cultivo</label>
-        <label class="chk"><input type="checkbox" data-sec="mt"> Lecturas de sensores</label>
-        <label class="chk"><input type="checkbox" data-sec="chart"> Gráfico del sensor elegido</label>
-        <label class="chk"><input type="checkbox" data-sec="alert"> Alertas pendientes</label></div>
-      <div class="panel"><h3>Lecturas visibles en Inicio</h3><div id="p-sens"></div>
-        <p class="hint" style="margin-bottom:0">El estado del cultivo y las alertas siempre consideran todos los sensores.</p></div>
+        <div class="tlist"><label class="chk"><span class="ct">Estado del cultivo<small>El recuadro grande que dice qué hacer ahora.</small></span><input type="checkbox" data-sec="sem"></label><label class="chk"><span class="ct">Lecturas de sensores</span><input type="checkbox" data-sec="mt"></label><label class="chk"><span class="ct">Gráfico del sensor elegido</span><input type="checkbox" data-sec="chart"></label><label class="chk"><span class="ct">Alertas pendientes</span><input type="checkbox" data-sec="alert"></label></div></div>
+      <div class="panel"><h3>Lecturas visibles en Inicio</h3><p class="hint">El estado del cultivo y las alertas siempre consideran todos los sensores.</p><div class="tiles" id="p-sens"></div></div>
     </section>
   </div>
 </main>
