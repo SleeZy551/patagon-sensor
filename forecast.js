@@ -1,7 +1,15 @@
 // Pronóstico real desde Open-Meteo (gratis, sin clave) + recomendaciones para el invernadero.
-const LAT = +(process.env.LAT || -53.1638);
-const LON = +(process.env.LON || -70.9171);
-const PLACE = process.env.PLACE || 'Punta Arenas';
+// Localidades de Magallanes para elegir al crear un invernadero (coordenadas aproximadas)
+const LOCATIONS = [
+  { place: 'Punta Arenas', lat: -53.1638, lon: -70.9171 },
+  { place: 'Puerto Natales', lat: -51.7236, lon: -72.4875 },
+  { place: 'Porvenir', lat: -53.2956, lon: -70.3686 },
+  { place: 'Puerto Williams', lat: -54.9341, lon: -67.6106 },
+  { place: 'Cerro Sombrero', lat: -52.7769, lon: -69.2958 },
+  { place: 'San Gregorio', lat: -52.5667, lon: -69.6833 },
+  { place: 'Río Verde', lat: -52.6500, lon: -71.4667 },
+  { place: 'Timaukel (Cameron)', lat: -53.6431, lon: -69.6497 }
+];
 const TZ = process.env.APP_TZ || 'America/Punta_Arenas';
 const BASE = process.env.FORECAST_URL || 'https://api.open-meteo.com/v1/forecast';
 const TTL = 30 * 60 * 1000;
@@ -69,29 +77,33 @@ function parse(j) {
     time: C.time, temp: C.temperature_2m, hum: C.relative_humidity_2m, wind: Math.round(C.wind_speed_10m || 0),
     text: sky(C.weather_code)[0], icon: sky(C.weather_code)[1]
   } : null;
-  return { place: PLACE, lat: LAT, lon: LON, current, days };
+  return { current, days };
 }
 
-let cache = null, pending = null;
-async function getForecast(force) {
-  if (!force && cache && Date.now() - cache.at < TTL) return cache.data;
-  if (pending) return pending;
-  const url = BASE + '?latitude=' + LAT + '&longitude=' + LON + '&daily=' + DAILY.join(',') + '&current=' + CURRENT.join(',') +
+// Caché por ubicación (varios invernaderos en el mismo lugar comparten la consulta)
+const cache = new Map(), pending = new Map();
+async function getForecast(lat, lon, place, force) {
+  const k = (+lat).toFixed(2) + ',' + (+lon).toFixed(2);
+  const c = cache.get(k);
+  if (!force && c && Date.now() - c.at < TTL) return Object.assign({ place }, c.data);
+  if (pending.has(k)) return Object.assign({ place }, await pending.get(k));
+  const url = BASE + '?latitude=' + lat + '&longitude=' + lon + '&daily=' + DAILY.join(',') + '&current=' + CURRENT.join(',') +
     '&timezone=' + encodeURIComponent(TZ) + '&forecast_days=7&wind_speed_unit=kmh';
-  pending = (async () => {
+  const p = (async () => {
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
       if (!r.ok) throw new Error('Open-Meteo respondió ' + r.status);
       const data = parse(await r.json());
-      data.updated = Date.now();
-      cache = { at: Date.now(), data };
+      data.lat = +lat; data.lon = +lon; data.updated = Date.now();
+      cache.set(k, { at: Date.now(), data });
       return data;
     } catch (e) {
-      if (cache) return Object.assign({}, cache.data, { stale: true }); // usa el último pronóstico conocido
+      if (c) return Object.assign({}, c.data, { stale: true }); // usa el último pronóstico conocido
       throw e;
-    } finally { pending = null; }
+    } finally { pending.delete(k); }
   })();
-  return pending;
+  pending.set(k, p);
+  return Object.assign({ place }, await p);
 }
 
-module.exports = { getForecast, parse, advise, PLACE };
+module.exports = { getForecast, parse, advise, LOCATIONS };

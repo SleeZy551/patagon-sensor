@@ -1,20 +1,22 @@
 // Patagón Sensor — servidor (API + panel web). Node 22.13+.
+// Cada cuenta pertenece a un invernadero (farm) y solo ve los datos de ese invernadero.
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const webpush = require('web-push');
 const db = require('./db');
-const { getForecast } = require('./forecast');
+const { getForecast, LOCATIONS } = require('./forecast');
 
 const q = db.query;
 const TZ = process.env.APP_TZ || 'America/Punta_Arenas';
 const KEEP_DAYS = +(process.env.RETAIN_DAYS || 60);
 const SIM_EVERY = +(process.env.SIM_EVERY || 60);
+const ALLOW_SIGNUP = process.env.ALLOW_SIGNUP !== 'false';
 const DAY = 864e5;
 
 // ---------- Sensores, umbrales y reglas de alerta ----------
 const S = {
-  temp: { n: 'Temperatura suelo', u: '°C', b: 4.2, src: 'Teros 12', msg: 'Riesgo de helada negra en Invernadero Norte' },
+  temp: { n: 'Temperatura suelo', u: '°C', b: 4.2, src: 'Teros 12', msg: 'Riesgo de helada negra en el invernadero' },
   hum: { n: 'Humedad suelo', u: '%', b: 34, src: 'Teros 12 · FDR', msg: 'Humedad de suelo baja — revisar riego' },
   vie: { n: 'Viento', u: 'km/h', b: 22, src: 'Anemómetro', msg: 'Viento fuerte — revisar estructura' },
   par: { n: 'Luz (PAR)', u: 'µmol', b: 180, src: 'LI-190R', msg: 'Luz insuficiente para fotosíntesis' },
@@ -39,9 +41,48 @@ function state(id, v, T) {
 }
 const num = x => (x === '' || x === null || x === undefined || !Number.isFinite(+x) ? null : +x);
 const str = (x, n) => String(x == null ? '' : x).trim().slice(0, n);
+const js = (t, d) => { try { return t ? JSON.parse(t) : d; } catch { return d; } };
 
-let TH = null;
-async function getT() { if (!TH) TH = Object.assign({}, DEF, await db.getSetting('thresholds', {})); return TH; }
+// ---------- Invernaderos ----------
+const farmCache = new Map();
+async function getFarm(id) {
+  id = Number(id);
+  if (farmCache.has(id)) return farmCache.get(id);
+  const f = (await q('select * from farms where id=?', [id])).rows[0];
+  if (!f) return null;
+  const farm = {
+    id: Number(f.id), name: f.name, place: f.place, lat: f.lat, lon: f.lon, sensor_key: f.sensor_key,
+    T: Object.assign({}, DEF, js(f.thresholds, {})),
+    sim: Object.assign({ on: process.env.SIMULATE !== 'false', frost: false }, js(f.sim, {})),
+    fc: js(f.fc_alerts, {})
+  };
+  farmCache.set(id, farm);
+  return farm;
+}
+async function saveFarm(id, fields) {
+  const cols = Object.keys(fields);
+  await q(`update farms set ${cols.map(c => c + '=?').join(',')} where id=?`, cols.map(c => fields[c]).concat([id]));
+  farmCache.delete(Number(id));
+  return getFarm(id);
+}
+const pubFarm = f => ({ id: f.id, name: f.name, place: f.place, lat: f.lat, lon: f.lon });
+const newKey = () => 'ps_' + crypto.randomBytes(18).toString('base64url');
+function pickLocation(b) {
+  const L = LOCATIONS.find(l => l.place === b.place);
+  if (L) return L;
+  const lat = num(b.lat), lon = num(b.lon);
+  if (lat === null || lon === null || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  return { place: str(b.place, 60) || 'Mi ubicación', lat, lon };
+}
+async function createFarm(name, loc) {
+  const sim = { on: process.env.SIMULATE !== 'false', frost: false };
+  const r = await q('insert into farms(name,place,lat,lon,sensor_key,sim,created_at) values(?,?,?,?,?,?,?) returning id',
+    [name, loc.place, loc.lat, loc.lon, process.env.SENSOR_KEY && !(await farmCount()) ? process.env.SENSOR_KEY : newKey(), JSON.stringify(sim), Date.now()]);
+  const id = Number(r.rows[0].id);
+  if (sim.on) await seed(id);
+  return id;
+}
+async function farmCount() { return Number((await q('select count(*) n from farms')).rows[0].n); }
 
 // Zona horaria: desfase en ms para agrupar por día local
 function tzOffset(ms = Date.now()) {
@@ -63,9 +104,12 @@ async function initPush() {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:alertas@patagon-sensor.app', keys.publicKey, keys.privateKey);
   pushReady = keys.publicKey;
 }
-async function pushAll(title, body, tag, userId) {
+// Envía a los dispositivos de un invernadero (o de un usuario)
+async function pushTo({ farmId, userId }, title, body, tag) {
   if (!pushReady) return 0;
-  const subs = (await q('select endpoint, sub from push_subs' + (userId ? ' where user_id=?' : ''), userId ? [userId] : [])).rows;
+  const subs = userId
+    ? (await q('select endpoint, sub from push_subs where user_id=?', [userId])).rows
+    : (await q('select p.endpoint, p.sub from push_subs p join users u on u.id=p.user_id where u.farm_id=?', [farmId])).rows;
   const payload = JSON.stringify({ title, body, tag: tag || 'alerta', url: './#alertas' });
   let ok = 0;
   await Promise.all(subs.map(async s => {
@@ -77,20 +121,19 @@ async function pushAll(title, body, tag, userId) {
   return ok;
 }
 
-async function addAlert(level, sensor, message) {
-  await q('insert into alerts(level,sensor,message,created_at) values(?,?,?,?)', [level, sensor, message, Date.now()]);
-  if (level === 'r') pushAll('🚨 Patagón Sensor', message, 'alerta-' + sensor).catch(console.error);
+async function addAlert(farmId, level, sensor, message) {
+  await q('insert into alerts(farm_id,level,sensor,message,created_at) values(?,?,?,?,?)', [farmId, level, sensor, message, Date.now()]);
+  if (level === 'r') pushTo({ farmId }, '🚨 Patagón Sensor', message, 'alerta-' + sensor).catch(console.error);
 }
 
-async function ingest(id, v, ts) {
-  const T = await getT();
-  await q('insert into readings(sensor,value,ts) values(?,?,?)', [id, v, ts || Date.now()]);
-  const st = state(id, v, T);
+async function ingest(farm, id, v, ts) {
+  await q('insert into readings(farm_id,sensor,value,ts) values(?,?,?,?)', [farm.id, id, v, ts || Date.now()]);
+  const st = state(id, v, farm.T);
   if (st === 'g' || st === 'o' || (st === 'y' && id === 'par')) return;
-  const dup = await q('select 1 from alerts where sensor=? and level=? and confirmed_at is null and created_at>? limit 1', [id, st, Date.now() - 36e5]);
+  const dup = await q('select 1 from alerts where farm_id=? and sensor=? and level=? and confirmed_at is null and created_at>? limit 1', [farm.id, id, st, Date.now() - 36e5]);
   if (dup.rowCount) return;
   const s = S[id];
-  await addAlert(st, id, st === 'r' ? s.msg : `Aviso: ${s.n} cerca del umbral (${(+v).toFixed(1)} ${s.u})`);
+  await addAlert(farm.id, st, id, st === 'r' ? s.msg : `Aviso: ${s.n} cerca del umbral (${(+v).toFixed(1)} ${s.u})`);
 }
 
 // ---------- Usuarios y sesiones ----------
@@ -110,10 +153,14 @@ async function newSession(userId, agent) {
   await q('insert into sessions(token,user_id,created_at,seen_at,agent) values(?,?,?,?,?)', [sha(token), userId, now, now, str(agent, 120)]);
   return token;
 }
-const pubUser = u => ({ id: u.id, username: u.username, name: u.name, role: u.role });
+const pubUser = u => ({ id: Number(u.id), username: u.username, name: u.name, role: u.role, farm_id: Number(u.farm_id) });
 const validUser = u => /^[a-z0-9._-]{3,32}$/.test(u);
 const validPass = p => typeof p === 'string' && p.length >= 6 && p.length <= 200;
-async function userCount() { return (await q('select count(*) n from users')).rows[0].n; }
+async function userCount() { return Number((await q('select count(*) n from users')).rows[0].n); }
+async function addUser(farmId, username, name, password, role) {
+  const r = await q('insert into users(farm_id,username,name,pass,role,created_at) values(?,?,?,?,?,?) returning id', [farmId, username, name, await hashPass(password), role, Date.now()]);
+  return Number(r.rows[0].id);
+}
 
 // ---------- App ----------
 const app = express();
@@ -130,9 +177,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// Límite de escrituras por IP
-const hits = new Map(), fails = new Map();
-setInterval(() => { hits.clear(); const t = Date.now(); for (const [k, v] of fails) if (t - v.at > 9e5) fails.delete(k); }, 6e5).unref();
+// Límites por IP: escrituras, intentos de login y cuentas nuevas
+const hits = new Map(), fails = new Map(), signups = new Map();
+setInterval(() => {
+  hits.clear(); const t = Date.now();
+  for (const [k, v] of fails) if (t - v.at > 9e5) fails.delete(k);
+  for (const [k, v] of signups) if (t - v.at > 36e5) signups.delete(k);
+}, 6e5).unref();
 app.use('/api', (req, res, next) => {
   if (req.method === 'GET') return next();
   const t = Date.now(), h = (hits.get(req.ip) || []).filter(x => t - x < 6e4);
@@ -147,31 +198,48 @@ const auth = w(async (req, res, next) => {
   const m = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '');
   if (!m) return res.status(401).json({ error: 'Inicia sesión' });
   const h = sha(m[1]), now = Date.now();
-  const r = await q('select s.seen_at, u.id, u.username, u.name, u.role from sessions s join users u on u.id=s.user_id where s.token=?', [h]);
+  const r = await q('select s.seen_at, u.id, u.farm_id, u.username, u.name, u.role from sessions s join users u on u.id=s.user_id where s.token=?', [h]);
   const u = r.rows[0];
   if (!u || now - u.seen_at > SESSION_DAYS * DAY) {
     if (u) await q('delete from sessions where token=?', [h]);
     return res.status(401).json({ error: 'Sesión vencida, vuelve a entrar' });
   }
   if (now - u.seen_at > 36e5) await q('update sessions set seen_at=? where token=?', [now, h]);
-  req.user = u; req.token = h; next();
+  req.user = pubUser(u); req.token = h;
+  req.farm = await getFarm(u.farm_id);
+  if (!req.farm) return res.status(401).json({ error: 'Tu invernadero ya no existe' });
+  next();
 });
 const need = role => (req, res, next) => (ROLES[req.user.role] >= ROLES[role] ? next() : res.status(403).json({ error: 'Tu rol no permite esta acción' }));
 
 app.get('/api/health', (req, res) => res.json({ ok: true, db: db.dialect }));
 
-// --- Sesión ---
-app.get('/api/auth/status', w(async (req, res) => res.json({ setup: (await userCount()) === 0, name: 'Patagón Sensor' })));
+// --- Sesión y cuentas nuevas ---
+app.get('/api/auth/status', w(async (req, res) => {
+  const first = (await userCount()) === 0;
+  res.json({ setup: first, signup: ALLOW_SIGNUP || first, locations: LOCATIONS.map(l => l.place), name: 'Patagón Sensor' });
+}));
 
-app.post('/api/auth/setup', w(async (req, res) => {
-  if ((await userCount()) > 0) return res.status(409).json({ error: 'Ya existe un administrador' });
+// Crea un invernadero nuevo y su cuenta de administrador
+async function register(req, res) {
+  const first = (await userCount()) === 0;
+  if (!first && !ALLOW_SIGNUP) return res.status(403).json({ error: 'El registro de cuentas nuevas está cerrado' });
+  const s = signups.get(req.ip);
+  if (s && s.n >= 5 && Date.now() - s.at < 36e5) return res.status(429).json({ error: 'Demasiadas cuentas nuevas desde esta red. Intenta en una hora.' });
   const b = req.body || {}, username = str(b.username, 32).toLowerCase(), name = str(b.name, 60) || username;
+  const farmName = str(b.farm, 60) || 'Mi invernadero', loc = pickLocation(b);
   if (!validUser(username)) return res.status(400).json({ error: 'Usuario: 3 a 32 letras minúsculas, números, punto o guion' });
   if (!validPass(b.password)) return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
-  const r = await q('insert into users(username,name,pass,role,created_at) values(?,?,?,?,?) returning id', [username, name, await hashPass(b.password), 'admin', Date.now()]);
-  const u = { id: r.rows[0].id, username, name, role: 'admin' };
-  res.json({ token: await newSession(u.id, req.get('user-agent')), user: u });
-}));
+  if (!loc) return res.status(400).json({ error: 'Elige la localidad del invernadero' });
+  if ((await q('select 1 from users where username=?', [username])).rowCount) return res.status(409).json({ error: 'Ese nombre de usuario ya está ocupado. Prueba con otro.' });
+  const farmId = await createFarm(farmName, loc);
+  const uid = await addUser(farmId, username, name, b.password, 'admin');
+  signups.set(req.ip, { n: (s ? s.n : 0) + 1, at: s ? s.at : Date.now() });
+  const u = { id: uid, username, name, role: 'admin', farm_id: farmId };
+  res.json({ token: await newSession(uid, req.get('user-agent')), user: u, farm: pubFarm(await getFarm(farmId)) });
+}
+app.post('/api/auth/register', w(register));
+app.post('/api/auth/setup', w(register)); // compatibilidad con la versión anterior
 
 app.post('/api/auth/login', w(async (req, res) => {
   const f = fails.get(req.ip);
@@ -183,17 +251,17 @@ app.post('/api/auth/login', w(async (req, res) => {
     return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
   }
   fails.delete(req.ip);
-  res.json({ token: await newSession(u.id, req.get('user-agent')), user: pubUser(u) });
+  res.json({ token: await newSession(u.id, req.get('user-agent')), user: pubUser(u), farm: pubFarm(await getFarm(u.farm_id)) });
 }));
 
 app.use('/api', (req, res, next) => {
-  // Los sensores pueden enviar lecturas solo con la clave de sensores
+  // Los sensores envían lecturas solo con la clave de su invernadero
   if (req.method === 'POST' && req.path === '/readings' && req.get('x-api-key')) return next();
   auth(req, res, next);
 });
 
 app.post('/api/auth/logout', w(async (req, res) => { await q('delete from sessions where token=?', [req.token]); res.json({ ok: true }); }));
-app.get('/api/me', (req, res) => res.json(pubUser(req.user)));
+app.get('/api/me', (req, res) => res.json(Object.assign(req.user, { farm: pubFarm(req.farm) })));
 app.put('/api/me/password', w(async (req, res) => {
   const b = req.body || {}, u = (await q('select pass from users where id=?', [req.user.id])).rows[0];
   if (!(await checkPass(String(b.current || ''), u.pass))) return res.status(400).json({ error: 'La contraseña actual no es correcta' });
@@ -203,22 +271,39 @@ app.put('/api/me/password', w(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// --- Usuarios (solo admin) ---
-app.get('/api/users', need('admin'), w(async (req, res) => res.json((await q('select id,username,name,role,created_at from users order by id')).rows)));
+// --- Datos del invernadero ---
+app.get('/api/farm', (req, res) => res.json(pubFarm(req.farm)));
+app.put('/api/farm', need('admin'), w(async (req, res) => {
+  const b = req.body || {}, f = {};
+  if (b.name !== undefined) { const n = str(b.name, 60); if (!n) return res.status(400).json({ error: 'Escribe el nombre del invernadero' }); f.name = n; }
+  if (b.place !== undefined) {
+    const loc = pickLocation(b);
+    if (!loc) return res.status(400).json({ error: 'Localidad o coordenadas inválidas' });
+    Object.assign(f, { place: loc.place, lat: loc.lat, lon: loc.lon, fc_alerts: null });
+  }
+  if (!Object.keys(f).length) return res.status(400).json({ error: 'Nada que cambiar' });
+  res.json(pubFarm(await saveFarm(req.farm.id, f)));
+}));
+
+// --- Usuarios del mismo invernadero (solo admin) ---
+app.get('/api/users', need('admin'), w(async (req, res) => res.json((await q('select id,username,name,role,created_at from users where farm_id=? order by id', [req.farm.id])).rows)));
 app.post('/api/users', need('admin'), w(async (req, res) => {
   const b = req.body || {}, username = str(b.username, 32).toLowerCase(), name = str(b.name, 60) || username, role = ROLES[b.role] ? b.role : 'operador';
   if (!validUser(username)) return res.status(400).json({ error: 'Usuario: 3 a 32 letras minúsculas, números, punto o guion' });
   if (!validPass(b.password)) return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres' });
-  if ((await q('select 1 from users where username=?', [username])).rowCount) return res.status(409).json({ error: 'Ese usuario ya existe' });
-  const r = await q('insert into users(username,name,pass,role,created_at) values(?,?,?,?,?) returning id', [username, name, await hashPass(b.password), role, Date.now()]);
-  res.json({ id: r.rows[0].id });
+  if ((await q('select 1 from users where username=?', [username])).rowCount) return res.status(409).json({ error: 'Ese nombre de usuario ya está ocupado' });
+  res.json({ id: await addUser(req.farm.id, username, name, b.password, role) });
 }));
+async function farmUser(req, res) {
+  const u = (await q('select id, role from users where id=? and farm_id=?', [+req.params.id, req.farm.id])).rows[0];
+  if (!u) res.status(404).json({ error: 'No existe' });
+  return u;
+}
 app.patch('/api/users/:id', need('admin'), w(async (req, res) => {
-  const id = +req.params.id, b = req.body || {};
-  const u = (await q('select id, role from users where id=?', [id])).rows[0];
-  if (!u) return res.status(404).json({ error: 'No existe' });
+  const u = await farmUser(req, res); if (!u) return;
+  const id = Number(u.id), b = req.body || {};
   if (b.role && ROLES[b.role]) {
-    if (u.role === 'admin' && b.role !== 'admin' && (await q("select count(*) n from users where role='admin'")).rows[0].n <= 1)
+    if (u.role === 'admin' && b.role !== 'admin' && Number((await q("select count(*) n from users where role='admin' and farm_id=?", [req.farm.id])).rows[0].n) <= 1)
       return res.status(400).json({ error: 'Debe quedar al menos un administrador' });
     await q('update users set role=? where id=?', [b.role, id]);
   }
@@ -231,7 +316,8 @@ app.patch('/api/users/:id', need('admin'), w(async (req, res) => {
   res.json({ ok: true });
 }));
 app.delete('/api/users/:id', need('admin'), w(async (req, res) => {
-  const id = +req.params.id;
+  const u = await farmUser(req, res); if (!u) return;
+  const id = Number(u.id);
   if (id === req.user.id) return res.status(400).json({ error: 'No puedes borrar tu propia cuenta' });
   await q('delete from sessions where user_id=?', [id]);
   await q('delete from push_subs where user_id=?', [id]);
@@ -239,25 +325,18 @@ app.delete('/api/users/:id', need('admin'), w(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// --- Clave para sensores ---
-async function sensorKey() {
-  if (process.env.SENSOR_KEY) return process.env.SENSOR_KEY;
-  let k = await db.getSetting('sensor_key', null);
-  if (!k) { k = 'ps_' + crypto.randomBytes(18).toString('base64url'); await db.setSetting('sensor_key', k); }
-  return k;
-}
-app.get('/api/sensor-key', need('admin'), w(async (req, res) => res.json({ key: await sensorKey(), fixed: !!process.env.SENSOR_KEY })));
-app.post('/api/sensor-key', need('admin'), w(async (req, res) => {
-  if (process.env.SENSOR_KEY) return res.status(400).json({ error: 'La clave está fijada con la variable SENSOR_KEY' });
-  await db.delSetting('sensor_key'); res.json({ key: await sensorKey() });
-}));
+// --- Clave para sensores (una por invernadero) ---
+app.get('/api/sensor-key', need('admin'), (req, res) => res.json({ key: req.farm.sensor_key, fixed: false }));
+app.post('/api/sensor-key', need('admin'), w(async (req, res) => res.json({ key: (await saveFarm(req.farm.id, { sensor_key: newKey() })).sensor_key })));
 
 // --- Lecturas ---
 app.post('/api/readings', w(async (req, res) => {
   const key = req.get('x-api-key');
+  let farm = req.farm;
   if (key) {
-    const k = await sensorKey(), a = Buffer.from(key), b = Buffer.from(k);
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(401).json({ error: 'Clave de sensores incorrecta' });
+    const r = (await q('select id from farms where sensor_key=?', [String(key).slice(0, 200)])).rows[0];
+    if (!r) return res.status(401).json({ error: 'Clave de sensores incorrecta' });
+    farm = await getFarm(r.id);
   } else if (ROLES[req.user.role] < ROLES.operador) return res.status(403).json({ error: 'Tu rol no permite registrar datos' });
   const arr = (Array.isArray(req.body) ? req.body : [req.body]).slice(0, 100);
   let n = 0;
@@ -265,94 +344,95 @@ app.post('/api/readings', w(async (req, res) => {
     const v = num(x && x.value);
     if (!x || !S[x.sensor] || v === null) continue;
     const t = x.ts ? new Date(x.ts).getTime() : NaN;
-    await ingest(x.sensor, v, Number.isFinite(t) && t < Date.now() + 6e4 ? t : null); n++;
+    await ingest(farm, x.sensor, v, Number.isFinite(t) && t < Date.now() + 6e4 ? t : null); n++;
   }
   if (!n) return res.status(400).json({ error: 'Lectura inválida. Sensores: ' + Object.keys(S).join(', ') });
   res.json({ saved: n });
 }));
 
 app.get('/api/state', w(async (req, res) => {
-  const T = await getT(), since = Date.now() - 2 * DAY;
+  const F = req.farm, since = Date.now() - 2 * DAY;
   const [l, h, a] = await Promise.all([
-    q('select r.sensor, r.value, r.ts from readings r join (select sensor, max(ts) mt from readings where ts>? group by sensor) x on r.sensor=x.sensor and r.ts=x.mt', [since]),
-    q('select sensor, value from (select sensor, value, ts, row_number() over (partition by sensor order by ts desc) rn from readings where ts>?) t where rn<=24 order by sensor, ts', [since]),
-    q('select id, level, sensor, message, created_at, confirmed_at, confirmed_by from alerts order by created_at desc, id desc limit 60')]);
+    q('select r.sensor, r.value, r.ts from readings r join (select sensor, max(ts) mt from readings where farm_id=? and ts>? group by sensor) x on r.sensor=x.sensor and r.ts=x.mt where r.farm_id=?', [F.id, since, F.id]),
+    q('select sensor, value from (select sensor, value, ts, row_number() over (partition by sensor order by ts desc) rn from readings where farm_id=? and ts>?) t where rn<=24 order by sensor, ts', [F.id, since]),
+    q('select id, level, sensor, message, created_at, confirmed_at, confirmed_by from alerts where farm_id=? order by created_at desc, id desc limit 60', [F.id])]);
   const cur = {}, hist = {};
   l.rows.forEach(x => { cur[x.sensor] = x; });
   h.rows.forEach(x => (hist[x.sensor] = hist[x.sensor] || []).push(x.value));
   const sensors = Object.keys(S).map(id => {
     const v = cur[id] ? cur[id].value : null;
-    return { id, n: S[id].n, u: S[id].u, src: S[id].src, msg: S[id].msg, v, ts: cur[id] ? cur[id].ts : null, st: state(id, v, T), thr: thr(id, T), h: hist[id] || [] };
+    return { id, n: S[id].n, u: S[id].u, src: S[id].src, msg: S[id].msg, v, ts: cur[id] ? Number(cur[id].ts) : null, st: state(id, v, F.T), thr: thr(id, F.T), h: hist[id] || [] };
   });
-  res.json({ sensors, alerts: a.rows, settings: T, sim: await getSim(), user: pubUser(req.user), now: Date.now() });
+  res.json({ sensors, alerts: a.rows.map(x => Object.assign(x, { id: Number(x.id) })), settings: F.T, sim: F.sim, user: req.user, farm: pubFarm(F), now: Date.now() });
 }));
 
 // Alertas nuevas desde un id (lo usa la app Android en segundo plano)
 app.get('/api/alerts/new', w(async (req, res) => {
   const after = +req.query.after || 0;
-  const r = await q('select id, level, message, created_at from alerts where id>? and confirmed_at is null order by id desc limit 10', [after]);
-  const last = (await q('select max(id) m from alerts')).rows[0].m || 0;
-  res.json({ alerts: r.rows, last });
+  const r = await q('select id, level, message, created_at from alerts where farm_id=? and id>? and confirmed_at is null order by id desc limit 10', [req.farm.id, after]);
+  const last = (await q('select max(id) m from alerts where farm_id=?', [req.farm.id])).rows[0].m || 0;
+  res.json({ alerts: r.rows.map(x => Object.assign(x, { id: Number(x.id) })), last: Number(last) });
 }));
 
 app.get('/api/daily', w(async (req, res) => {
   const id = String(req.query.sensor), d = Math.min(Math.max(+req.query.days || 14, 1), 90);
   if (!S[id]) return res.status(400).json({ error: 'sensor' });
-  const x = await q('select cast((ts + ?) / 86400000 as integer) k, avg(value) avg, min(value) min, max(value) max, count(*) n from readings where sensor=? and ts>? group by 1 order by 1',
-    [tzOffset(), id, Date.now() - d * DAY]);
-  res.json(x.rows.map(r => ({ d: dayKey(r.k), avg: r.avg, min: r.min, max: r.max, n: r.n })));
+  const x = await q('select cast((ts + ?) / 86400000 as integer) k, avg(value) avg, min(value) min, max(value) max, count(*) n from readings where farm_id=? and sensor=? and ts>? group by 1 order by 1',
+    [tzOffset(), req.farm.id, id, Date.now() - d * DAY]);
+  res.json(x.rows.map(r => ({ d: dayKey(r.k), avg: r.avg, min: r.min, max: r.max, n: Number(r.n) })));
 }));
 app.get('/api/alerts/daily', w(async (req, res) => {
   const d = Math.min(Math.max(+req.query.days || 14, 1), 90);
-  const x = await q('select cast((created_at + ?) / 86400000 as integer) k, level, count(*) n from alerts where created_at>? group by 1,2 order by 1', [tzOffset(), Date.now() - d * DAY]);
-  res.json(x.rows.map(r => ({ d: dayKey(r.k), level: r.level, n: r.n })));
+  const x = await q('select cast((created_at + ?) / 86400000 as integer) k, level, count(*) n from alerts where farm_id=? and created_at>? group by 1,2 order by 1', [tzOffset(), req.farm.id, Date.now() - d * DAY]);
+  res.json(x.rows.map(r => ({ d: dayKey(r.k), level: r.level, n: Number(r.n) })));
 }));
 app.patch('/api/alerts/:id', need('operador'), w(async (req, res) => {
-  await q('update alerts set confirmed_at=?, confirmed_by=? where id=? and confirmed_at is null', [Date.now(), req.user.name, +req.params.id]);
+  await q('update alerts set confirmed_at=?, confirmed_by=? where id=? and farm_id=? and confirmed_at is null', [Date.now(), req.user.name, +req.params.id, req.farm.id]);
   res.json({ ok: true });
 }));
 app.post('/api/alerts/confirm-all', need('operador'), w(async (req, res) => {
-  const r = await q('update alerts set confirmed_at=?, confirmed_by=? where confirmed_at is null', [Date.now(), req.user.name]);
+  const r = await q('update alerts set confirmed_at=?, confirmed_by=? where farm_id=? and confirmed_at is null', [Date.now(), req.user.name, req.farm.id]);
   res.json({ ok: true, n: r.rowCount });
 }));
 
 app.put('/api/settings', need('admin'), w(async (req, res) => {
   const b = req.body || {};
-  if (b.reset) await db.delSetting('thresholds');
-  else {
-    const T = Object.assign({}, await getT());
-    Object.keys(DEF).forEach(k => { const v = num(b[k]); if (v !== null) T[k] = v; });
-    await db.setSetting('thresholds', T);
-  }
-  TH = null; res.json(await getT());
+  let T = Object.assign({}, DEF);
+  if (!b.reset) { T = Object.assign({}, req.farm.T); Object.keys(DEF).forEach(k => { const v = num(b[k]); if (v !== null) T[k] = v; }); }
+  res.json((await saveFarm(req.farm.id, { thresholds: JSON.stringify(T) })).T);
 }));
 
-// --- Pronóstico ---
+// --- Pronóstico (según la localidad del invernadero) ---
 app.get('/api/forecast', w(async (req, res) => {
-  try { res.json(await getForecast(req.query.refresh === '1')); }
+  const F = req.farm;
+  try { res.json(await getForecast(F.lat, F.lon, F.place, req.query.refresh === '1')); }
   catch (e) { console.error('pronóstico:', e.message); res.status(503).json({ error: 'No se pudo obtener el pronóstico. Revisa la conexión a internet del servidor.' }); }
 }));
-// Crea avisos cuando el pronóstico trae helada o viento fuerte para hoy o mañana (una vez por día y tipo)
+// Avisos cuando el pronóstico trae helada o viento fuerte para hoy o mañana (una vez por día y tipo, por invernadero)
 async function forecastAlerts() {
-  let f;
-  try { f = await getForecast(); } catch { return; }
-  if (f.stale) return;
-  const done = await db.getSetting('fc_alerts', {}), today = localDate();
-  for (const d of f.days.slice(0, 2)) {
-    const when = d.label === 'Hoy' ? 'hoy' : 'mañana';
-    const items = [];
-    if (d.min <= 0) items.push(['helada', d.min <= -2 ? 'r' : 'y', `Helada pronosticada para ${when} (mín. ${d.min} °C): prepara la calefacción y cierra temprano`]);
-    if (d.gust >= 55 || d.wind >= 40) items.push(['viento', d.gust >= 70 ? 'r' : 'y', `Viento fuerte pronosticado para ${when} (ráfagas de ${d.gust} km/h): asegura cubiertas`]);
-    for (const [kind, level, msg] of items) {
-      const key = d.date + ':' + kind;
-      if (done[key]) continue;
-      done[key] = today;
-      await addAlert(level, 'pronostico', msg);
-      if (level === 'y') pushAll('⚠️ Pronóstico', msg, 'pronostico-' + kind).catch(console.error);
+  const ids = (await q('select id from farms order by id')).rows.map(r => Number(r.id));
+  for (const id of ids) {
+    const F = await getFarm(id);
+    let f;
+    try { f = await getForecast(F.lat, F.lon, F.place); } catch { continue; }
+    if (f.stale) continue;
+    const done = Object.assign({}, F.fc), today = localDate();
+    for (const d of f.days.slice(0, 2)) {
+      const when = d.label === 'Hoy' ? 'hoy' : 'mañana';
+      const items = [];
+      if (d.min <= 0) items.push(['helada', d.min <= -2 ? 'r' : 'y', `Helada pronosticada para ${when} en ${F.place} (mín. ${d.min} °C): prepara la calefacción y cierra temprano`]);
+      if (d.gust >= 55 || d.wind >= 40) items.push(['viento', d.gust >= 70 ? 'r' : 'y', `Viento fuerte pronosticado para ${when} en ${F.place} (ráfagas de ${d.gust} km/h): asegura cubiertas`]);
+      for (const [kind, level, msg] of items) {
+        const key = d.date + ':' + kind;
+        if (done[key]) continue;
+        done[key] = today;
+        await addAlert(F.id, level, 'pronostico', msg);
+        if (level === 'y') pushTo({ farmId: F.id }, '⚠️ Pronóstico', msg, 'pronostico-' + kind).catch(console.error);
+      }
     }
+    for (const k of Object.keys(done)) if (k.slice(0, 10) < localDate(Date.now() - 3 * DAY)) delete done[k];
+    await saveFarm(F.id, { fc_alerts: JSON.stringify(done) });
   }
-  for (const k of Object.keys(done)) if (k.slice(0, 10) < localDate(Date.now() - 3 * DAY)) delete done[k];
-  await db.setSetting('fc_alerts', done);
 }
 
 // --- Notificaciones push del navegador ---
@@ -364,92 +444,91 @@ app.post('/api/push/subscribe', w(async (req, res) => {
     [s.endpoint.slice(0, 1000), req.user.id, JSON.stringify(s).slice(0, 4000), Date.now()]);
   res.json({ ok: true });
 }));
-app.post('/api/push/unsubscribe', w(async (req, res) => { await q('delete from push_subs where endpoint=?', [str(req.body && req.body.endpoint, 1000)]); res.json({ ok: true }); }));
+app.post('/api/push/unsubscribe', w(async (req, res) => { await q('delete from push_subs where endpoint=? and user_id=?', [str(req.body && req.body.endpoint, 1000), req.user.id]); res.json({ ok: true }); }));
 app.post('/api/push/test', w(async (req, res) => {
-  const n = await pushAll('🔔 Patagón Sensor', 'Las notificaciones funcionan. Te avisaremos si hay una alerta roja.', 'prueba', req.user.id);
+  const n = await pushTo({ userId: req.user.id }, '🔔 Patagón Sensor', 'Las notificaciones funcionan. Te avisaremos si hay una alerta roja.', 'prueba');
   res.json({ sent: n });
 }));
 
 // --- Cultivos y mediciones ---
 app.get('/api/crops', w(async (req, res) => {
-  const c = await q('select id,name,type,system,zone,planted_on planted from crops where active=1 order by id');
-  const m = await q('select crop_id, height h, width w, ts from measurements order by ts');
+  const c = await q('select id,name,type,system,zone,planted_on planted from crops where farm_id=? and active=1 order by id', [req.farm.id]);
+  const m = await q('select m.crop_id, m.height h, m.width w, m.ts from measurements m join crops c on c.id=m.crop_id where c.farm_id=? order by m.ts', [req.farm.id]);
   const off = tzOffset();
-  c.rows.forEach(x => {
-    x.meas = m.rows.filter(y => y.crop_id === x.id).map(y => { const d = new Date(y.ts + off); return { h: y.h, w: y.w, d: String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0') }; });
-  });
-  res.json(c.rows);
+  res.json(c.rows.map(x => {
+    x.id = Number(x.id);
+    x.meas = m.rows.filter(y => Number(y.crop_id) === x.id).map(y => { const d = new Date(Number(y.ts) + off); return { h: y.h, w: y.w, d: String(d.getUTCDate()).padStart(2, '0') + '/' + String(d.getUTCMonth() + 1).padStart(2, '0') }; });
+    return x;
+  }));
 }));
 app.post('/api/crops', need('operador'), w(async (req, res) => {
   const b = req.body || {}, name = str(b.name, 60);
   if (!name) return res.status(400).json({ error: 'Escribe un nombre' });
   const planted = /^\d{4}-\d{2}-\d{2}$/.test(b.planted || '') ? b.planted : localDate();
-  const x = await q('insert into crops(name,type,system,zone,planted_on) values(?,?,?,?,?) returning id', [name, str(b.type || 'otro', 30), str(b.system, 30), str(b.zone, 40), planted]);
-  res.json(x.rows[0]);
+  const x = await q('insert into crops(farm_id,name,type,system,zone,planted_on) values(?,?,?,?,?,?) returning id', [req.farm.id, name, str(b.type || 'otro', 30), str(b.system, 30), str(b.zone, 40), planted]);
+  res.json({ id: Number(x.rows[0].id) });
 }));
-app.patch('/api/crops/:id', need('operador'), w(async (req, res) => { await q('update crops set active=0 where id=?', [+req.params.id]); res.json({ ok: true }); }));
+app.patch('/api/crops/:id', need('operador'), w(async (req, res) => { await q('update crops set active=0 where id=? and farm_id=?', [+req.params.id, req.farm.id]); res.json({ ok: true }); }));
 app.post('/api/crops/:id/measurements', need('operador'), w(async (req, res) => {
   const h = num(req.body.height), wd = num(req.body.width), id = +req.params.id;
   if (h === null || wd === null || h < 0 || wd < 0) return res.status(400).json({ error: 'Medidas inválidas' });
-  if (!(await q('select 1 from crops where id=?', [id])).rowCount) return res.status(404).json({ error: 'Cultivo no existe' });
+  if (!(await q('select 1 from crops where id=? and farm_id=?', [id, req.farm.id])).rowCount) return res.status(404).json({ error: 'Cultivo no existe' });
   await q('insert into measurements(crop_id,height,width,ts,author) values(?,?,?,?,?)', [id, h, wd, Date.now(), req.user.name]); res.json({ ok: true });
 }));
-app.get('/api/yields', w(async (req, res) => res.json((await q('select season, kg from yields order by season')).rows)));
+app.get('/api/yields', w(async (req, res) => res.json((await q('select season, kg from harvests where farm_id=? order by season', [req.farm.id])).rows)));
 app.post('/api/yields', need('operador'), w(async (req, res) => {
   const s = str(req.body.season, 12), k = num(req.body.kg);
   if (!s || k === null) return res.status(400).json({ error: 'Escribe temporada y kg/m²' });
-  await q('insert into yields(season,kg) values(?,?) on conflict(season) do update set kg=excluded.kg', [s, k]); res.json({ ok: true });
+  await q('insert into harvests(farm_id,season,kg) values(?,?,?) on conflict(farm_id,season) do update set kg=excluded.kg', [req.farm.id, s, k]); res.json({ ok: true });
 }));
 
 app.get('/api/export.csv', w(async (req, res) => {
   const d = Math.min(Math.max(+req.query.days || 7, 1), 365);
-  const x = await q('select ts, sensor, value from readings where ts>? order by ts limit 300000', [Date.now() - d * DAY]);
+  const x = await q('select ts, sensor, value from readings where farm_id=? and ts>? order by ts limit 300000', [req.farm.id, Date.now() - d * DAY]);
   const off = tzOffset();
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="patagon-lecturas.csv"' });
   res.send('\ufefffecha_local,sensor,variable,valor,unidad\n' + x.rows.map(y =>
-    `${new Date(y.ts + off).toISOString().slice(0, 19).replace('T', ' ')},${y.sensor},${S[y.sensor] ? S[y.sensor].n : ''},${y.value},${S[y.sensor] ? S[y.sensor].u : ''}`).join('\n'));
+    `${new Date(Number(y.ts) + off).toISOString().slice(0, 19).replace('T', ' ')},${y.sensor},${S[y.sensor] ? S[y.sensor].n : ''},${y.value},${S[y.sensor] ? S[y.sensor].u : ''}`).join('\n'));
 }));
 
-// ---------- Simulador (demostración; se apaga en Ajustes al conectar sensores reales) ----------
-async function getSim() { return Object.assign({ on: process.env.SIMULATE !== 'false', frost: false }, await db.getSetting('sim', {})); }
+// ---------- Simulador (demostración; cada invernadero lo apaga en Ajustes al conectar sensores reales) ----------
 app.put('/api/sim', need('admin'), w(async (req, res) => {
-  const s = await getSim();
+  const s = Object.assign({}, req.farm.sim);
   if (typeof req.body.on === 'boolean') { s.on = req.body.on; if (!s.on) s.frost = false; }
   if (typeof req.body.frost === 'boolean') { if (!s.on) return res.status(400).json({ error: 'El simulador está apagado' }); s.frost = req.body.frost; }
-  await db.setSetting('sim', s); res.json(s);
+  const F = await saveFarm(req.farm.id, { sim: JSON.stringify(s) });
+  if (s.on && !Number((await q('select count(*) n from readings where farm_id=?', [F.id])).rows[0].n)) await seed(F.id);
+  res.json(F.sim);
 }));
-const cur = {};
+const cur = new Map();
 async function simTick() {
-  const sim = await getSim();
-  if (!sim.on) return;
-  for (const id in S) {
-    const s = S[id];
-    if (cur[id] == null) cur[id] = s.b;
-    let tg = s.b;
-    if (sim.frost && id === 'temp') tg = -4.5;
-    if (sim.frost && id === 'vie') tg = 48;
-    let v = cur[id] + (tg - cur[id]) * 0.15 + (Math.random() - 0.5) * (Math.abs(s.b) * 0.02 + 0.15);
-    if (v < 0 && id !== 'temp') v = 0;
-    if (s.u === '%' && v > 100) v = 100;
-    cur[id] = v;
-    await ingest(id, Math.round(v * 100) / 100);
+  const ids = (await q('select id from farms order by id')).rows.map(r => Number(r.id));
+  for (const fid of ids) {
+    const F = await getFarm(fid);
+    if (!F.sim.on) continue;
+    const c = cur.get(fid) || {}; cur.set(fid, c);
+    for (const id in S) {
+      const s = S[id];
+      if (c[id] == null) c[id] = s.b;
+      let tg = s.b;
+      if (F.sim.frost && id === 'temp') tg = -4.5;
+      if (F.sim.frost && id === 'vie') tg = 48;
+      let v = c[id] + (tg - c[id]) * 0.15 + (Math.random() - 0.5) * (Math.abs(s.b) * 0.02 + 0.15);
+      if (v < 0 && id !== 'temp') v = 0;
+      if (s.u === '%' && v > 100) v = 100;
+      c[id] = v;
+      await ingest(F, id, Math.round(v * 100) / 100);
+    }
   }
 }
-async function seed() {
-  if ((await q('select count(*) n from readings')).rows[0].n) return;
+// Historial de 7 días para que un invernadero nuevo en modo demostración no se vea vacío
+async function seed(farmId) {
   const rows = [], now = Date.now();
   for (let i = 7 * 24; i >= 1; i--) for (const id in S) {
     const b = S[id].b;
-    rows.push([id, +(b + Math.sin(i / 3.8) * Math.abs(b) * 0.12 + (Math.random() - 0.5) * Math.abs(b) * 0.06).toFixed(2), now - i * 36e5]);
+    rows.push([farmId, id, +(b + Math.sin(i / 3.8) * Math.abs(b) * 0.12 + (Math.random() - 0.5) * Math.abs(b) * 0.06).toFixed(2), now - i * 36e5]);
   }
-  await db.insertMany('readings', ['sensor', 'value', 'ts'], rows);
-  const al = [['r', 'temp', 'Riesgo de helada negra en Invernadero Norte', 5], ['y', 'vie', 'Aviso: Viento cerca del umbral (33.0 km/h)', 4], ['y', 'hum', 'Aviso: Humedad suelo cerca del umbral (33.5 %)', 3], ['r', 'niv', 'Nivel de agua bajo — rellenar estanque', 2], ['y', 'temp', 'Aviso: Temperatura suelo cerca del umbral (1.4 °C)', 1]];
-  for (const a of al) await q('insert into alerts(level,sensor,message,created_at,confirmed_at,confirmed_by) values(?,?,?,?,?,?)', [a[0], a[1], a[2], now - a[3] * DAY, now - a[3] * DAY + 9e5, 'Demo']);
-  if (!(await q('select 1 from crops limit 1')).rowCount) {
-    const k = await q('insert into crops(name,type,system,zone,planted_on) values(?,?,?,?,?) returning id', ['Frutilla hidropónica', 'frutilla', 'NFT', 'Invernadero Norte', localDate(now - 30 * DAY)]);
-    await db.insertMany('measurements', ['crop_id', 'height', 'width', 'ts', 'author'], [[k.rows[0].id, 12, 14, now - 14 * DAY, 'Demo'], [k.rows[0].id, 15, 18, now - 7 * DAY, 'Demo']]);
-    await db.insertMany('yields', ['season', 'kg'], [['2022-23', 1.2], ['2023-24', 1.5], ['2024-25', 1.7], ['2025-26', 1.9]]);
-  }
+  await db.insertMany('readings', ['farm_id', 'sensor', 'value', 'ts'], rows);
 }
 
 // ---------- Archivos del panel ----------
@@ -463,11 +542,11 @@ async function start() {
   await initPush();
   // Administrador inicial opcional desde variables de entorno
   if ((await userCount()) === 0 && process.env.ADMIN_USER && process.env.ADMIN_PASSWORD) {
-    await q('insert into users(username,name,pass,role,created_at) values(?,?,?,?,?)', [process.env.ADMIN_USER.toLowerCase(), process.env.ADMIN_USER, await hashPass(process.env.ADMIN_PASSWORD), 'admin', Date.now()]);
+    const loc = LOCATIONS[0];
+    const fid = await createFarm(process.env.ADMIN_FARM || 'Mi invernadero', loc);
+    await addUser(fid, process.env.ADMIN_USER.toLowerCase(), process.env.ADMIN_USER, process.env.ADMIN_PASSWORD, 'admin');
     console.log('Administrador creado: ' + process.env.ADMIN_USER);
   }
-  const sim = await getSim();
-  if (sim.on) await seed();
   setInterval(() => simTick().catch(console.error), SIM_EVERY * 1000).unref();
   const clean = () => Promise.all([
     q('delete from readings where ts<?', [Date.now() - KEEP_DAYS * DAY]),
@@ -480,7 +559,7 @@ async function start() {
   const port = process.env.PORT || 3000;
   return new Promise(r => {
     const srv = app.listen(port, () => {
-      console.log(`Patagón Sensor listo en http://localhost:${port} (base de datos: ${db.dialect}${sim.on ? ', simulador encendido' : ''})`);
+      console.log(`Patagón Sensor listo en http://localhost:${port} (base de datos: ${db.dialect}, registro ${ALLOW_SIGNUP ? 'abierto' : 'cerrado'})`);
       r(srv);
     });
   });

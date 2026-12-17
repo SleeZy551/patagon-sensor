@@ -188,3 +188,11 @@ details.ex pre{background:var(--bg);border:1px solid var(--line);border-radius:8
 a{color:var(--green)}
 @media(max-width:760px){.who{max-width:140px}}
 #lg .brand{display:flex!important}
+/* v5: varias cuentas e invernaderos */
+.lgtabs{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px}
+.lgtabs button{flex:1;border:0;background:none;border-radius:8px;padding:9px;font-weight:700;color:var(--muted);min-height:40px}
+.lgtabs button.on{background:var(--panel);color:var(--green);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+#lgreg{display:flex;flex-direction:column;gap:12px}
+#lgreg[hidden]{display:none!important}
+.lgbox select{font:inherit;font-size:16px;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:46px}
+.ll{display:grid;grid-template-columns:1fr 1fr;gap:10px}

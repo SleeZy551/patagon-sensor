@@ -44,21 +44,38 @@ if (PG_URL) {
 
 const ID = () => (dialect === 'pg' ? 'bigserial primary key' : 'integer primary key autoincrement');
 
+async function tableExists(t) {
+  const r = dialect === 'pg'
+    ? await run("select 1 from information_schema.tables where table_schema=current_schema() and table_name=?", [t])
+    : await run("select 1 from sqlite_master where type='table' and name=?", [t]);
+  return r.rowCount > 0;
+}
+async function hasColumn(t, c) {
+  const r = dialect === 'pg'
+    ? await run('select 1 from information_schema.columns where table_schema=current_schema() and table_name=? and column_name=?', [t, c])
+    : await run('select 1 from pragma_table_info(?) where name=?', [t, c]);
+  return r.rowCount > 0;
+}
+
+// Cada invernadero (farm) tiene sus propios datos. FARM_TABLES llevan farm_id.
+const FARM_TABLES = ['readings', 'alerts', 'crops', 'users'];
+
 async function init() {
+  // Versión 4 (un solo invernadero): si existe sin farm_id, se migra a un primer invernadero.
+  const legacy = (await tableExists('users')) && !(await hasColumn('users', 'farm_id'));
   const stmts = [
-    `create table if not exists readings(id ${ID()}, sensor text not null, value double precision not null, ts bigint not null)`,
-    'create index if not exists readings_sensor_ts on readings(sensor, ts)',
-    'create index if not exists readings_ts on readings(ts)',
-    `create table if not exists alerts(id ${ID()}, level text not null, sensor text, message text not null,
+    `create table if not exists farms(id ${ID()}, name text not null, place text not null, lat double precision not null,
+      lon double precision not null, sensor_key text not null unique, thresholds text, sim text, fc_alerts text, created_at bigint not null)`,
+    `create table if not exists readings(id ${ID()}, farm_id bigint not null, sensor text not null, value double precision not null, ts bigint not null)`,
+    `create table if not exists alerts(id ${ID()}, farm_id bigint not null, level text not null, sensor text, message text not null,
       created_at bigint not null, confirmed_at bigint, confirmed_by text)`,
-    'create index if not exists alerts_created on alerts(created_at)',
-    `create table if not exists crops(id ${ID()}, name text not null, type text not null, system text, zone text,
+    `create table if not exists crops(id ${ID()}, farm_id bigint not null, name text not null, type text not null, system text, zone text,
       planted_on text not null, active integer not null default 1)`,
     `create table if not exists measurements(id ${ID()}, crop_id bigint not null references crops(id) on delete cascade,
       height double precision not null, width double precision not null, ts bigint not null, author text)`,
-    'create table if not exists yields(season text primary key, kg double precision not null)',
+    `create table if not exists harvests(farm_id bigint not null, season text not null, kg double precision not null, primary key(farm_id, season))`,
     'create table if not exists settings(key text primary key, value text not null)',
-    `create table if not exists users(id ${ID()}, username text not null unique, name text not null,
+    `create table if not exists users(id ${ID()}, farm_id bigint not null, username text not null unique, name text not null,
       pass text not null, role text not null, created_at bigint not null)`,
     `create table if not exists sessions(token text primary key, user_id bigint not null references users(id) on delete cascade,
       created_at bigint not null, seen_at bigint not null, agent text)`,
@@ -66,6 +83,31 @@ async function init() {
       sub text not null, created_at bigint not null)`
   ];
   for (const s of stmts) await run(s);
+  if (legacy) await migrateV4();
+  for (const s of [
+    'create index if not exists readings_farm_sensor_ts on readings(farm_id, sensor, ts)',
+    'create index if not exists readings_ts on readings(ts)',
+    'create index if not exists alerts_farm_created on alerts(farm_id, created_at)',
+    'create index if not exists crops_farm on crops(farm_id)',
+    'create index if not exists users_farm on users(farm_id)'
+  ]) await run(s);
+}
+
+async function migrateV4() {
+  const crypto = require('crypto');
+  const get = async k => { const r = await run('select value from settings where key=?', [k]); return r.rows[0] ? r.rows[0].value : null; };
+  const key = process.env.SENSOR_KEY || JSON.parse((await get('sensor_key')) || 'null') || 'ps_' + crypto.randomBytes(18).toString('base64url');
+  const r = await run('insert into farms(name,place,lat,lon,sensor_key,thresholds,sim,created_at) values(?,?,?,?,?,?,?,?) returning id',
+    ['Invernadero Norte', 'Punta Arenas', -53.1638, -70.9171, key, await get('thresholds'), await get('sim'), Date.now()]);
+  const id = Number(r.rows[0].id);
+  for (const t of FARM_TABLES) if (!(await hasColumn(t, 'farm_id'))) await run(`alter table ${t} add column farm_id bigint not null default ${id}`);
+  if (await tableExists('yields')) {
+    await run('insert into harvests(farm_id,season,kg) select ?, season, kg from yields', [id]);
+    await run('drop table yields');
+  }
+  for (const k of ['thresholds', 'sim', 'sensor_key', 'fc_alerts']) await run('delete from settings where key=?', [k]);
+  for (const ix of ['readings_sensor_ts', 'alerts_created']) await run('drop index if exists ' + ix);
+  console.log('Datos de la versión anterior movidos al invernadero "Invernadero Norte" (id ' + id + ')');
 }
 
 // Inserta muchas filas en bloques (sirve en SQLite y Postgres)

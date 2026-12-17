@@ -25,11 +25,11 @@
     <button data-v="personalizar" data-t="Personalizar"><span class="ic">🎨</span><span>Personalizar</span></button>
     <button data-v="ajustes" data-t="Ajustes"><span class="ic">⚙️</span><span>Ajustes</span></button>
   </nav>
-  <div class="foot">Invernadero Norte<br>Punta Arenas, Magallanes</div>
+  <div class="foot" id="farmfoot"></div>
 </aside>
 <main>
   <div class="banner">
-    <small>Invernadero Norte · Punta Arenas</small>
+    <small id="farmline">Patagón Sensor</small>
     <h1 id="ttl">Resumen</h1>
     <div class="live" id="live">EN VIVO</div>
     <div class="tools">
@@ -107,6 +107,11 @@
         <p class="acct" id="acct"></p>
         <div class="form"><label>Contraseña actual<input id="pw0" type="password" autocomplete="current-password"></label><label>Nueva contraseña<input id="pw1" type="password" autocomplete="new-password" minlength="6"></label><button class="btn" id="pwsave">Cambiar contraseña</button><button class="btn dng" id="logout">Cerrar sesión</button></div>
         <p class="hint" style="margin:10px 0 0" id="srvinfo"></p></div>
+      <div class="panel w-admin"><h3>Mi invernadero</h3>
+        <p class="hint">Los datos, sensores, alertas y usuarios de este invernadero son solo de tu equipo. La localidad define el pronóstico.</p>
+        <div class="form"><label>Nombre<input id="fname" maxlength="60"></label><label>Localidad<select id="fplace"></select></label>
+          <label class="fll" hidden>Latitud<input id="flat" type="number" step="0.0001" inputmode="decimal"></label><label class="fll" hidden>Longitud<input id="flon" type="number" step="0.0001" inputmode="decimal"></label>
+          <button class="btn pri" id="fsave">Guardar</button></div></div>
       <div class="panel"><h3>Notificaciones</h3>
         <p class="hint" id="ntxt">Recibe un aviso en este dispositivo cuando haya una alerta roja o se pronostique una helada.</p>
         <div class="form"><button class="btn pri" id="non">Activar notificaciones</button><button class="btn" id="noff" hidden>Desactivar</button><button class="btn" id="ntest" hidden>Enviar prueba</button></div></div>
@@ -157,7 +162,13 @@
     <div class="brand big"><img src="icon.svg" alt="" width="44" height="44">Patagón Sensor</div>
     <p class="hint" id="lgmsg">Inicia sesión para ver tu invernadero.</p>
     <label class="srv" id="lgsrvw">Dirección del servidor<input id="lgsrv" type="url" inputmode="url" placeholder="https://patagon-sensor.onrender.com" autocapitalize="none" autocomplete="url"></label>
-    <label id="lgnamew" hidden>Tu nombre<input id="lgname" autocomplete="name" maxlength="60"></label>
+    <div class="lgtabs" id="lgtabs" role="tablist"><button type="button" class="on" data-m="login" role="tab">Entrar</button><button type="button" data-m="register" role="tab">Crear cuenta</button></div>
+    <div id="lgreg" hidden>
+      <label>Tu nombre<input id="lgname" autocomplete="name" maxlength="60" placeholder="Ana Pérez"></label>
+      <label>Nombre de tu invernadero<input id="lgfarm" maxlength="60" placeholder="Invernadero La Esperanza"></label>
+      <label>Localidad (para el pronóstico)<select id="lgplace"></select></label>
+      <div class="ll" id="lgll" hidden><label>Latitud<input id="lglat" type="number" step="0.0001" inputmode="decimal" placeholder="-53.16"></label><label>Longitud<input id="lglon" type="number" step="0.0001" inputmode="decimal" placeholder="-70.91"></label></div>
+    </div>
     <label>Usuario<input id="lguser" autocomplete="username" autocapitalize="none" required maxlength="32"></label>
     <label>Contraseña<input id="lgpass" type="password" autocomplete="current-password" required minlength="6"></label>
     <div class="err" id="lgerr" role="alert"></div>

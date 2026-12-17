@@ -5,7 +5,9 @@ Monitoreo de cultivos hidropónicos (INDAP Magallanes): **app Android**, panel w
 - Lecturas en vivo de 7 sensores (temperatura y humedad de suelo, viento, luz PAR, CO₂, humedad foliar, nivel de agua), semáforo del cultivo, mapa del invernadero e historial por día.
 - **Alertas automáticas** por umbral y **notificaciones** en el celular, incluso con la app cerrada.
 - **Pronóstico real** de Punta Arenas (Open-Meteo) con recomendaciones: helada, viento, nieve y lluvia. Si viene una helada para hoy o mañana, se crea un aviso.
-- **Usuarios con roles**: lector (solo mira), operador (registra datos y confirma alertas) y administrador (ajustes y usuarios).
+- **Cada agricultor tiene su propio invernadero**: al crear una cuenta se crea un invernadero con sus propios datos, sensores (clave propia), alertas, cultivos, umbrales, simulador y localidad para el pronóstico. Nadie ve los datos de otro invernadero.
+- **Usuarios con roles dentro de cada invernadero**: lector (solo mira), operador (registra datos y confirma alertas) y administrador (ajustes y usuarios de su invernadero).
+- **Web y app con las mismas cuentas**: el panel web funciona en cualquier navegador y la app Android usa el mismo servidor.
 - Cultivos, medidas de plantas, rendimiento por temporada y exportación a CSV.
 - Base de datos **SQLite sin configurar nada**, o PostgreSQL si defines `DATABASE_URL`.
 
@@ -31,7 +33,7 @@ npm install
 npm start
 ```
 
-Abre http://localhost:3000. La primera vez te pide **crear la cuenta de administrador**.
+Abre http://localhost:3000 y usa **Crear cuenta**: eliges el nombre de tu invernadero y la localidad. Cada cuenta nueva crea un invernadero separado; para sumar personas a tu mismo invernadero, créalas tú en **Ajustes → Usuarios**.
 Los datos quedan en `data/patagon.db`. Para probar la app desde el celular en la misma red wifi, usa como servidor `http://IP-DE-TU-PC:3000`.
 
 ## 2. Publicar el servidor en Render
@@ -98,11 +100,11 @@ Sensores válidos: `temp, hum, vie, par, co2, fol, niv`. Opcional: `"ts":"2026-1
 | Variable | Para qué |
 |---|---|
 | `DATABASE_URL` | PostgreSQL. Si falta, se usa SQLite (`DB_PATH`, por defecto `data/patagon.db`) |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | Crea el administrador si no hay usuarios |
-| `SENSOR_KEY` | Clave fija para los sensores |
+| `ADMIN_USER` / `ADMIN_PASSWORD` / `ADMIN_FARM` | Crea el primer invernadero y su administrador si no hay usuarios |
+| `ALLOW_SIGNUP` | `false` para cerrar el registro de cuentas nuevas (solo los administradores agregan usuarios) |
+| `SENSOR_KEY` | Clave fija para los sensores del primer invernadero (cada invernadero tiene la suya en Ajustes) |
 | `SIMULATE` / `SIM_EVERY` | Simulador (true/false) y segundos entre lecturas simuladas |
 | `RETAIN_DAYS` | Días que se guardan las lecturas (60) |
-| `LAT` / `LON` / `PLACE` | Lugar del pronóstico (Punta Arenas) |
 | `FORECAST_ALERTS` | `false` para no crear avisos por pronóstico |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Claves Web Push fijas (si faltan, se generan y guardan en la base) |
 
@@ -112,10 +114,12 @@ Todas las rutas usan `Authorization: Bearer <token>`, salvo el login y el envío
 
 | Método y ruta | Rol |
 |---|---|
-| `POST /api/auth/setup` · `POST /api/auth/login` · `POST /api/auth/logout` | — |
+| `GET /api/auth/status` · `POST /api/auth/register` · `POST /api/auth/login` · `POST /api/auth/logout` | — |
 | `GET /api/state` · `/api/daily` · `/api/alerts/daily` · `/api/forecast` · `/api/crops` · `/api/yields` · `/api/export.csv` | lector |
 | `POST /api/readings` · `PATCH /api/alerts/:id` · `POST /api/crops` · medidas · rendimiento | operador |
-| `PUT /api/settings` · `PUT /api/sim` · `/api/users` · `/api/sensor-key` | admin |
+| `PUT /api/farm` · `PUT /api/settings` · `PUT /api/sim` · `/api/users` · `/api/sensor-key` | admin |
+
+Todo se filtra por el invernadero del usuario que hace la consulta. La clave `X-Api-Key` identifica a qué invernadero van las lecturas.
 
 ## Pruebas
 

@@ -122,7 +122,8 @@ async function poll() {
   try {
     var s = await api('state');
     M = s.sensors; A = s.alerts; TH = s.settings; SI = s.sim;
-    if (s.user) setUser(s.user);
+    if (s.farm) setFarm(s.farm);
+    if (s.user) { s.user.farm = s.farm; setUser(s.user); }
     var mx = A.reduce(function (a, x) { return Math.max(a, x.id); }, 0);
     if (first) {
       fillT(); buildSens();
@@ -275,8 +276,10 @@ $('logout').onclick = async function () { try { await pushOff(true); await api('
 
 // Clave de sensores y usuarios (admin)
 var SKEY = null, skShown = false;
+// La clave y los usuarios son solo de este invernadero
 async function loadAdmin() {
   if (!can('admin')) return;
+  drawFarmForm();
   try {
     var r = await Promise.all([api('sensor-key'), api('users')]);
     SKEY = r[0].key; $('knew').hidden = r[0].fixed; drawKey(); drawUsers(r[1]);
@@ -392,63 +395,105 @@ document.querySelectorAll('[data-sec]').forEach(function (c) { c.onchange = func
 $('p-sens').addEventListener('change', function (e) { var s = e.target.dataset.s; if (!s) return; P.hide = P.hide.filter(function (x) { return x !== s; }); if (!e.target.checked) P.hide.push(s); saveP(); });
 document.querySelectorAll('[data-preset]').forEach(function (b) { b.onclick = function () { var k = b.dataset.preset; if (k === 'reset') P = clone(DP); else if (k === 'simple') Object.assign(P, { size: 'l', view: 'cards', charts: false, hide: [], sec: { sem: 1, mt: 1, chart: 0, alert: 1 } }); else Object.assign(P, { size: 'n', view: 'cards', charts: true, hide: [], sec: { sem: 1, mt: 1, chart: 1, alert: 1 } }); saveP(); toast('Vista aplicada'); }; });
 
-// ---------- Inicio de sesión ----------
-var setupMode = false;
+// ---------- Inicio de sesión y cuentas nuevas ----------
+var mode = 'login', LOCS = [], FARM = null;
+function locOptions(sel, cur) {
+  sel.innerHTML = LOCS.map(function (l) { return '<option>' + esc(l) + '</option>'; }).join('') + '<option value="__otra">Otra (escribir coordenadas)</option>';
+  sel.value = cur && LOCS.indexOf(cur) >= 0 ? cur : cur ? '__otra' : LOCS[0] || '__otra';
+}
+async function loadLocs() { if (LOCS.length) return; try { var s = await api('auth/status', { public: true }); LOCS = s.locations || []; } catch (e) {} }
+function setFarm(f) {
+  if (!f) return; FARM = f;
+  $('farmline').textContent = f.name + ' · ' + f.place;
+  $('farmfoot').innerHTML = esc(f.name) + '<br>' + esc(f.place) + ', Magallanes';
+  document.title = f.name + ' — Patagón Sensor';
+}
 function setUser(u) {
   ME = u; document.documentElement.dataset.role = u.role;
+  if (u.farm) setFarm(u.farm);
   $('who').textContent = '👤 ' + u.name;
   $('acct').innerHTML = '<b>' + esc(u.name) + '</b> · @' + esc(u.username) + ' <span class="role">' + ROLE_TXT[u.role] + '</span>';
   $('srvinfo').textContent = NATIVE ? 'Servidor: ' + SERVER : '';
 }
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#lgtabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.m === m); b.setAttribute('aria-selected', b.dataset.m === m); });
+  $('lgreg').hidden = m !== 'register';
+  $('lgbtn').textContent = m === 'register' ? 'Crear mi invernadero' : 'Entrar';
+  $('lgpass').autocomplete = m === 'register' ? 'new-password' : 'current-password';
+  $('lgmsg').textContent = m === 'register' ? 'Crea tu cuenta: tendrás tu propio invernadero, con tus datos, sensores y usuarios.' : 'Inicia sesión para ver tu invernadero.';
+  $('lgerr').textContent = '';
+}
 function lgState() {
   var lg = $('lg');
   lg.classList.toggle('native', NATIVE); lg.classList.toggle('has-srv', !!SERVER);
-  $('lgnamew').hidden = !setupMode;
-  $('lgbtn').textContent = setupMode ? 'Crear administrador' : 'Entrar';
-  $('lgpass').autocomplete = setupMode ? 'new-password' : 'current-password';
   if (SERVER) $('lgsrv').value = SERVER;
 }
 async function checkSetup() {
-  if (NATIVE && !SERVER) { $('lgmsg').textContent = 'Escribe la dirección de tu servidor Patagón Sensor para empezar.'; return; }
+  if (NATIVE && !SERVER) { $('lgtabs').hidden = true; $('lgmsg').textContent = 'Escribe la dirección de tu servidor Patagón Sensor para empezar.'; return; }
   try {
     var s = await api('auth/status', { public: true });
-    setupMode = !!s.setup;
-    if (setupMode) $('lgmsg').textContent = 'Servidor nuevo: crea la cuenta de administrador. Después podrás agregar más usuarios.';
-    lgState();
+    LOCS = s.locations || []; locOptions($('lgplace'));
+    $('lgtabs').hidden = !s.signup || s.setup;
+    if (s.setup) { setMode('register'); $('lgmsg').textContent = 'Servidor nuevo: crea la primera cuenta y tu invernadero.'; }
+    else if (!s.signup && mode === 'register') setMode('login');
   } catch (e) { $('lgerr').textContent = 'No se pudo conectar con el servidor' + (SERVER ? ' (' + SERVER + ')' : '') + '. Revisa la dirección y tu internet.'; }
 }
 function showLogin(msg) {
   clearInterval(boot.t); boot.t = null;
   TOKEN = null; ME = null; LS.del('ps-token'); delete document.documentElement.dataset.role;
   if (NATIVE) runnerConfig(true);
-  $('lgerr').textContent = ''; $('lgmsg').textContent = msg || 'Inicia sesión para ver tu invernadero.';
+  setMode('login');
+  $('lgerr').textContent = ''; if (msg) $('lgmsg').textContent = msg;
   $('lg').classList.remove('chg'); $('lg').hidden = false; $('who').textContent = '';
   lgState(); checkSetup();
   setTimeout(function () { ($('lguser').value ? $('lgpass') : $('lguser')).focus(); }, 50);
 }
+document.querySelectorAll('#lgtabs button').forEach(function (b) { b.onclick = function () { setMode(b.dataset.m); (b.dataset.m === 'register' ? $('lgname') : $('lguser')).focus(); }; });
+$('lgplace').onchange = function () { $('lgll').hidden = this.value !== '__otra'; };
 $('lgchg').onclick = function () { $('lg').classList.add('chg'); $('lgsrv').focus(); };
-$('lgsrv').onchange = function () { SERVER = normSrv(this.value); this.value = SERVER; $('lgerr').textContent = ''; setupMode = false; lgState(); checkSetup(); };
+$('lgsrv').onchange = function () { SERVER = normSrv(this.value); this.value = SERVER; $('lgerr').textContent = ''; lgState(); checkSetup(); };
+function locBody(sel, lat, lon) {
+  return sel.value === '__otra' ? { place: 'Mi ubicación', lat: parseFloat(lat.value), lon: parseFloat(lon.value) } : { place: sel.value };
+}
 $('lgf').onsubmit = async function (e) {
   e.preventDefault();
   var btn = $('lgbtn'); $('lgerr').textContent = '';
   if (NATIVE) {
     var s = normSrv($('lgsrv').value);
     if (!s) { $('lg').classList.add('chg'); $('lgerr').textContent = 'Escribe la dirección del servidor'; $('lgsrv').focus(); return; }
-    if (s !== SERVER) { SERVER = s; setupMode = false; await checkSetup(); if (setupMode) return; }
+    if (s !== SERVER || $('lgtabs').hidden && !LOCS.length) { SERVER = s; await checkSetup(); if ($('lgerr').textContent) return; }
   }
   var body = { username: $('lguser').value.trim().toLowerCase(), password: $('lgpass').value };
-  if (setupMode) body.name = $('lgname').value.trim();
+  if (mode === 'register') {
+    Object.assign(body, { name: $('lgname').value.trim(), farm: $('lgfarm').value.trim() }, locBody($('lgplace'), $('lglat'), $('lglon')));
+    if (!body.farm) { $('lgerr').textContent = 'Escribe el nombre de tu invernadero'; $('lgfarm').focus(); return; }
+    if (body.place === 'Mi ubicación' && (isNaN(body.lat) || isNaN(body.lon))) { $('lgerr').textContent = 'Escribe la latitud y longitud de tu invernadero'; return; }
+  }
   busy(btn, true);
   try {
-    var r = await api(setupMode ? 'auth/setup' : 'auth/login', { method: 'POST', body: body, public: true });
+    var r = await api(mode === 'register' ? 'auth/register' : 'auth/login', { method: 'POST', body: body, public: true });
     TOKEN = r.token; LS.set('ps-token', TOKEN); if (NATIVE) LS.set('ps-server', SERVER);
-    $('lgpass').value = ''; $('lg').hidden = true; setupMode = false;
-    setUser(r.user); first = true; boot();
-    toast('Hola, ' + r.user.name);
-  } catch (er) {
-    $('lgerr').textContent = er.status === 409 ? 'Este servidor ya tiene administrador: inicia sesión.' : er.message;
-    if (er.status === 409) { setupMode = false; lgState(); }
-  } finally { busy(btn, false); }
+    $('lgpass').value = ''; $('lg').hidden = true;
+    r.user.farm = r.farm; setUser(r.user); first = true; FCD = null; boot();
+    toast(mode === 'register' ? 'Listo, ' + r.user.name + '. Este es tu invernadero.' : 'Hola, ' + r.user.name);
+    setMode('login');
+  } catch (er) { $('lgerr').textContent = er.message; } finally { busy(btn, false); }
+};
+
+// Datos del invernadero (admin)
+async function drawFarmForm() {
+  if (!FARM || !can('admin')) return;
+  await loadLocs();
+  $('fname').value = FARM.name; locOptions($('fplace'), FARM.place);
+  if ($('fplace').value === '__otra') { $('flat').value = FARM.lat; $('flon').value = FARM.lon; }
+  document.querySelectorAll('.fll').forEach(function (x) { x.hidden = $('fplace').value !== '__otra'; });
+}
+$('fplace').onchange = function () { var o = this.value === '__otra'; document.querySelectorAll('.fll').forEach(function (x) { x.hidden = !o; }); };
+$('fsave').onclick = function () {
+  var b = Object.assign({ name: $('fname').value.trim() }, locBody($('fplace'), $('flat'), $('flon')));
+  if (b.place === FARM.place && $('fplace').value !== '__otra') delete b.place;
+  api('farm', { method: 'PUT', body: b }).then(function (f) { setFarm(f); FCD = null; toast('Invernadero actualizado'); }).catch(fail);
 };
 
 // ---------- Arranque ----------
